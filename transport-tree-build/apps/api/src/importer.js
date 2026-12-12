@@ -99,8 +99,8 @@ export function validateDataset(dataset) {
       continue;
     }
     if (!isOptionalGtfsTime(item.arrivalTime) || !isOptionalGtfsTime(item.departureTime) ||
-        (!item.arrivalTime && !item.departureTime)) {
-      errors.push(`Время остановки ${item.tripId}:${item.sequence} некорректно или полностью отсутствует.`);
+        (!item.arrivalTime && !item.departureTime && item.timepoint !== false)) {
+      errors.push(`Время остановки ${item.tripId}:${item.sequence} некорректно или полностью отсутствует для точной временной точки.`);
     }
     const pickupType = item.pickupType ?? 0;
     const dropOffType = item.dropOffType ?? 0;
