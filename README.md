@@ -240,6 +240,7 @@ node --test tools/gtfs/convert-feed.test.mjs
 ~~~
 
 ~~~bash
+cd transport-tree-build
 npm run check
 npm test
 npm run build
@@ -267,7 +268,7 @@ transport-tree/
 ├── data-sources/catalog.json # Реестр происхождения и пригодности источников
 ├── docs/data-sources.md      # Проверка официальных транспортных источников
 ├── tools/data-sources/       # Валидатор происхождения источников
-├── tools/gtfs/               # Структурный preflight-проверяющий GTFS
+├── tools/gtfs/               # GTFS preflight, конвертер и тесты
 ├── tools/materialize-source.mjs # Публикация восстановленного дерева в Git
 ├── source-bundle/            # Резервные части архива исходного монорепозитория
 └── transport-tree-build/     # Исходный монорепозиторий, доступный в Git
