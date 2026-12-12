@@ -99,6 +99,17 @@ test('timed GTFS transfers are reported separately from ordinary minimum-time tr
   assert.equal(result.matches[0].scheduledGapSeconds, 0);
 });
 
+test('timed transfer can require the departing vehicle to wait for the arriving trip', () => {
+  const result = matchTripTransfers(
+    [{ tripId: 'A1', time: '08:12:00', dropOffType: 0 }],
+    [{ tripId: 'B1', time: '08:10:00', pickupType: 0 }],
+    { timed: true }
+  );
+  assert.equal(result.status, 'timed');
+  assert.equal(result.matches[0].scheduledGapSeconds, -120);
+  assert.equal(result.matches[0].holdingRequiredSeconds, 120);
+});
+
 test('does not use stops where alighting or boarding is prohibited', () => {
   const result = matchTripTransfers(
     [
