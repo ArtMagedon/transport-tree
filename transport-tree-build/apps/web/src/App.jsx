@@ -166,11 +166,13 @@ export default function App() {
 
   const refreshConnections = useCallback(async (currentGraph) => {
     const refreshId = ++connectionRefreshIdRef.current;
-    if (!currentGraph?.nodes.length) {
-      candidateEdgesRef.current = {};
-      setCandidateEdges({});
-      return;
+    candidateEdgesRef.current = {};
+    setCandidateEdges({});
+    const map = mapRef.current;
+    if (map) {
+      map.getSource('routes')?.setData(buildRouteData(routeDataRef.current, currentGraph, {}, settingsRef.current));
     }
+    if (!currentGraph?.nodes.length) return;
 
     const modeSet = new Set(Object.entries(settingsRef.current.modes).filter(([, enabled]) => enabled).map(([id]) => id));
     const groups = new Map();
