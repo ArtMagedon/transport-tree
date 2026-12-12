@@ -10,7 +10,8 @@ const REQUIRED_COLUMNS = {
   "stop_times.txt": ["trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence"],
   "shapes.txt": ["shape_id", "shape_pt_lat", "shape_pt_lon", "shape_pt_sequence"],
   "calendar.txt": ["service_id", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "start_date", "end_date"],
-  "calendar_dates.txt": ["service_id", "date", "exception_type"]
+  "calendar_dates.txt": ["service_id", "date", "exception_type"],
+  "transfers.txt": ["from_stop_id", "to_stop_id", "transfer_type"]
 };
 
 export function parseCsv(text, filename = "GTFS table") {
@@ -137,6 +138,7 @@ export async function validateGtfsDirectory(directory) {
   const calendar = await loadTable("calendar.txt", { required: false, requiredColumns: REQUIRED_COLUMNS["calendar.txt"] });
   const calendarDates = await loadTable("calendar_dates.txt", { required: false, requiredColumns: REQUIRED_COLUMNS["calendar_dates.txt"] });
   const shapes = await loadTable("shapes.txt", { required: false, requiredColumns: REQUIRED_COLUMNS["shapes.txt"] });
+  const transfers = await loadTable("transfers.txt", { required: false, requiredColumns: REQUIRED_COLUMNS["transfers.txt"] });
 
   if ((!calendar || calendar.length === 0) && (!calendarDates || calendarDates.length === 0)) {
     errors.push("At least one of calendar.txt or calendar_dates.txt must contain service dates");
@@ -162,20 +164,38 @@ export async function validateGtfsDirectory(directory) {
     if (!/^\d+$/.test(route.route_type ?? "")) errors.push("routes.txt row " + (index + 2) + " has an invalid route_type");
   }
 
+  const stopById = new Map(stops.map((stop) => [stop.stop_id, stop]));
   for (const [index, stop] of stops.entries()) {
-    const lat = Number(stop.stop_lat);
-    const lon = Number(stop.stop_lon);
-    if (stop.stop_lat === "" || !Number.isFinite(lat) || lat < -90 || lat > 90) {
-      errors.push("stops.txt row " + (index + 2) + " has an invalid stop_lat");
+    const locationType = stop.location_type || "0";
+    if (!["0", "1", "2", "3", "4"].includes(locationType)) {
+      errors.push("stops.txt row " + (index + 2) + " has an invalid location_type");
     }
-    if (stop.stop_lon === "" || !Number.isFinite(lon) || lon < -180 || lon > 180) {
-      errors.push("stops.txt row " + (index + 2) + " has an invalid stop_lon");
+    const hasLat = stop.stop_lat !== "";
+    const hasLon = stop.stop_lon !== "";
+    if (hasLat !== hasLon) {
+      errors.push("stops.txt row " + (index + 2) + " must provide both stop_lat and stop_lon or neither");
+      continue;
+    }
+    if (locationType !== "3" && locationType !== "4" && !hasLat) {
+      errors.push("stops.txt row " + (index + 2) + " requires coordinates for location_type " + locationType);
+      continue;
+    }
+    if (hasLat) {
+      const lat = Number(stop.stop_lat);
+      const lon = Number(stop.stop_lon);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+        errors.push("stops.txt row " + (index + 2) + " has an invalid stop_lat");
+      }
+      if (!Number.isFinite(lon) || lon < -180 || lon > 180) {
+        errors.push("stops.txt row " + (index + 2) + " has an invalid stop_lon");
+      }
     }
   }
 
   const serviceIds = new Set();
   for (const [index, service] of (calendar ?? []).entries()) {
     if (!service.service_id) errors.push("calendar.txt row " + (index + 2) + " has an empty service_id");
+    if (serviceIds.has(service.service_id)) errors.push("calendar.txt contains duplicate service_id " + service.service_id);
     serviceIds.add(service.service_id);
     for (const day of ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]) {
       if (service[day] !== "0" && service[day] !== "1") {
@@ -186,6 +206,7 @@ export async function validateGtfsDirectory(directory) {
       errors.push("calendar.txt row " + (index + 2) + " has an invalid date range");
     }
   }
+  const calendarServiceIds = new Set(serviceIds);
 
   const exceptions = new Set();
   for (const [index, service] of (calendarDates ?? []).entries()) {
@@ -208,10 +229,15 @@ export async function validateGtfsDirectory(directory) {
   }
 
   const stopSequencesByTrip = new Map();
-  const stopCountByTrip = new Map();
+  const stopTimesByTrip = new Map();
   for (const [index, stopTime] of stopTimes.entries()) {
     if (!tripIds.has(stopTime.trip_id)) errors.push("stop_times.txt row " + (index + 2) + " references unknown trip_id " + stopTime.trip_id);
-    if (!stopIds.has(stopTime.stop_id)) errors.push("stop_times.txt row " + (index + 2) + " references unknown stop_id " + stopTime.stop_id);
+    const referencedStop = stopById.get(stopTime.stop_id);
+    if (!referencedStop) {
+      errors.push("stop_times.txt row " + (index + 2) + " references unknown stop_id " + stopTime.stop_id);
+    } else if (referencedStop.location_type && referencedStop.location_type !== "0") {
+      errors.push("stop_times.txt row " + (index + 2) + " references a non-platform stop_id " + stopTime.stop_id);
+    }
 
     const hasArrival = stopTime.arrival_time !== "";
     const hasDeparture = stopTime.departure_time !== "";
@@ -220,9 +246,6 @@ export async function validateGtfsDirectory(directory) {
     }
     if (hasDeparture && !isGtfsTime(stopTime.departure_time)) {
       errors.push("stop_times.txt row " + (index + 2) + " has an invalid departure_time");
-    }
-    if (!hasArrival && !hasDeparture) {
-      errors.push("stop_times.txt row " + (index + 2) + " has neither arrival_time nor departure_time");
     }
 
     const sequence = Number(stopTime.stop_sequence);
@@ -236,12 +259,38 @@ export async function validateGtfsDirectory(directory) {
       sequenceSet.add(sequence);
       stopSequencesByTrip.set(stopTime.trip_id, sequenceSet);
     }
-    stopCountByTrip.set(stopTime.trip_id, (stopCountByTrip.get(stopTime.trip_id) ?? 0) + 1);
+    const tripRows = stopTimesByTrip.get(stopTime.trip_id) ?? [];
+    tripRows.push({ ...stopTime, _sequence: sequence });
+    stopTimesByTrip.set(stopTime.trip_id, tripRows);
   }
-  for (const [tripId, count] of stopCountByTrip.entries()) {
-    if (count < 2) warnings.push("Trip " + tripId + " has fewer than two stop_times rows");
+  for (const [tripId, rows] of stopTimesByTrip.entries()) {
+    rows.sort((a, b) => a._sequence - b._sequence);
+    if (rows.length < 2) errors.push("Trip " + tripId + " has fewer than two stop_times rows");
+    if (rows.length > 0) {
+      const first = rows[0];
+      const last = rows.at(-1);
+      if (!first.arrival_time && !first.departure_time) errors.push("Trip " + tripId + " has no time at its first stop");
+      if (!last.arrival_time && !last.departure_time) errors.push("Trip " + tripId + " has no time at its last stop");
+      for (const [index, row] of rows.entries()) {
+        if (!row.arrival_time && !row.departure_time && (index === 0 || index === rows.length - 1)) {
+          errors.push("Trip " + tripId + " has missing endpoint time");
+        }
+      }
+    }
   }
   if (stopTimes.length === 0) errors.push("stop_times.txt must contain at least one stop time");
+
+  if (transfers) {
+    for (const [index, transfer] of transfers.entries()) {
+      if (!stopIds.has(transfer.from_stop_id)) errors.push("transfers.txt row " + (index + 2) + " references unknown from_stop_id " + transfer.from_stop_id);
+      if (!stopIds.has(transfer.to_stop_id)) errors.push("transfers.txt row " + (index + 2) + " references unknown to_stop_id " + transfer.to_stop_id);
+      if (!/^[0-5]$/.test(transfer.transfer_type ?? "")) errors.push("transfers.txt row " + (index + 2) + " has an invalid transfer_type");
+      if (transfer.min_transfer_time !== "" && transfer.min_transfer_time !== undefined &&
+          (!Number.isInteger(Number(transfer.min_transfer_time)) || Number(transfer.min_transfer_time) < 0)) {
+        errors.push("transfers.txt row " + (index + 2) + " has an invalid min_transfer_time");
+      }
+    }
+  }
 
   const shapeIds = new Set();
   if (shapes && shapes.length > 0) {
@@ -278,13 +327,19 @@ export async function validateGtfsDirectory(directory) {
   }
 
   let tripsWithShapes = 0;
+  const usableShapeIds = new Set();
+  if (shapes && shapes.length > 0) {
+    const pointCounts = new Map();
+    for (const point of shapes) pointCounts.set(point.shape_id, (pointCounts.get(point.shape_id) ?? 0) + 1);
+    for (const [shapeId, count] of pointCounts.entries()) if (count >= 2) usableShapeIds.add(shapeId);
+  }
   for (const [tripId, shapeId] of tripShapeIds.entries()) {
     if (!shapeId) {
       warnings.push("Trip " + tripId + " has no shape_id");
-    } else if (shapeIds.has(shapeId)) {
+    } else if (usableShapeIds.has(shapeId)) {
       tripsWithShapes += 1;
     } else {
-      warnings.push("Trip " + tripId + " has no matching shape_id in shapes.txt");
+      warnings.push("Trip " + tripId + " has no usable matching shape_id in shapes.txt");
     }
   }
   const shapeCoverage = trips.length === 0 ? 0 : tripsWithShapes / trips.length;
