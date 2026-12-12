@@ -4,7 +4,7 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 const isGtfsTime = (value) => typeof value === 'string' && /^\\d{1,}:[0-5]\\d:[0-5]\\d$/.test(value);
 const isOptionalGtfsTime = (value) => value === null || value === undefined || value === '' || isGtfsTime(value);
 
-export function validateDataset(dataset) {
+export function validateDataset(dataset, { allowTestDatasets = false } = {}) {
   const errors = [];
   if (!isObject(dataset)) return { valid: false, errors: ['Документ должен быть JSON-объектом.'] };
   if (!isObject(dataset.source) || !dataset.source.id || !dataset.source.name || !dataset.source.url) {
@@ -12,7 +12,10 @@ export function validateDataset(dataset) {
   } else {
     try { if (new URL(dataset.source.url).protocol !== 'https:') errors.push('Официальный источник должен использовать HTTPS.'); }
     catch { errors.push('source.url должен быть корректным HTTPS-адресом.'); }
-    if (dataset.source.official !== true) errors.push('Импорт разрешён только для источников, явно отмеченных source.official=true.');
+    const testFixture = dataset.source.metadata?.testFixture === true;
+    if (testFixture && !allowTestDatasets) errors.push('Тестовые фикстуры запрещены: задайте ALLOW_TEST_DATASETS=true только в изолированной тестовой среде.');
+    if (testFixture && dataset.source.official !== false) errors.push('Тестовая фикстура не может быть помечена как официальный транспортный источник.');
+    if (!testFixture && dataset.source.official !== true) errors.push('Импорт разрешён только для источников, явно отмеченных source.official=true.');
     if (typeof dataset.source.license !== 'string' || !dataset.source.license.trim()) errors.push('Не указаны условия лицензии/использования source.license.');
     if (!dataset.source.updatedAt && !dataset.source.metadata?.checkedAt) errors.push('Не указана дата актуальности source.updatedAt или metadata.checkedAt.');
   }
