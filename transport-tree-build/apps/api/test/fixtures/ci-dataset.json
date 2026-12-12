@@ -50,6 +50,12 @@
       "name": "CI stop three",
       "lon": 37.619,
       "lat": 55.757
+    },
+    {
+      "id": "CI-S4",
+      "name": "CI platform four",
+      "lon": 37.6184,
+      "lat": 55.7562
     }
   ],
   "patterns": [
@@ -92,8 +98,8 @@
         "type": "LineString",
         "coordinates": [
           [
-            37.618,
-            55.756
+            37.6184,
+            55.7562
           ],
           [
             37.619,
@@ -129,7 +135,7 @@
     },
     {
       "patternId": "CI-P2",
-      "stopId": "CI-S2",
+      "stopId": "CI-S4",
       "sequence": 1
     },
     {
@@ -138,7 +144,20 @@
       "sequence": 2
     }
   ],
-  "transfers": [],
+  "transfers": [
+    {
+      "id": "CI-W1",
+      "fromStopId": "CI-S2",
+      "toStopId": "CI-S4",
+      "type": "minimum_time",
+      "distanceM": 80,
+      "durationSeconds": 120,
+      "metadata": {
+        "distanceMethod": "haversine-straight-line",
+        "testFixture": true
+      }
+    }
+  ],
   "trips": [
     {
       "id": "CI-T1",
@@ -156,7 +175,7 @@
       "routeId": "CI-R2",
       "patternId": "CI-P2",
       "serviceId": "CI-DAILY",
-      "startTime": "08:10:00",
+      "startTime": "08:12:00",
       "endTime": "08:20:00",
       "metadata": {
         "gtfsTripId": "CI-TRIP-2"
@@ -186,10 +205,10 @@
     },
     {
       "tripId": "CI-T2",
-      "stopId": "CI-S2",
+      "stopId": "CI-S4",
       "sequence": 0,
-      "arrivalTime": "08:10:00",
-      "departureTime": "08:10:00",
+      "arrivalTime": "08:12:00",
+      "departureTime": "08:12:00",
       "pickupType": 0,
       "dropOffType": 0,
       "timepoint": true
