@@ -24,6 +24,7 @@ services:
       PORT: 3001
       DATABASE_URL: postgres://transport:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/transport_tree
       ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env}
+      ALLOW_TEST_DATASETS: ${ALLOW_TEST_DATASETS:-false}
       GEOCODER_CONTACT: ${GEOCODER_CONTACT:-}
       WEB_ORIGIN: http://localhost:8080
     ports:
