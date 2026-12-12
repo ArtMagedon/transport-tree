@@ -52,6 +52,28 @@ test('unknown API paths return JSON 404', async () => {
   });
 });
 
+test('route connection candidates expose their source and target pattern identifiers', async () => {
+  const database = {
+    query: async (sql) => sql.includes('WITH source_stops') ? { rows: [{
+      routeId: 'R2', shortName: '2', longName: 'Route two', modeId: 'bus', color: '#1d9a64',
+      sourcePatternId: 'P1', targetPatternId: 'P2',
+      fromStopId: 'S2', toStopId: 'S3', distanceM: '125',
+      transferType: 'recommended',
+      sourceCalendar: {}, targetCalendar: {},
+      sourceStart: '05:00', sourceEnd: '23:00',
+      targetStart: '05:00', targetEnd: '23:00'
+    }] } : { rows: [] }
+  };
+  await withServer(createHandler({ database }), async (base) => {
+    const response = await fetch(`${base}/api/routes/R1/connections?maxDistance=300`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.connections.length, 1);
+    assert.equal(body.connections[0].edge.sourcePatternId, 'P1');
+    assert.equal(body.connections[0].edge.targetPatternId, 'P2');
+  });
+});
+
 test('walking-transfer endpoint accepts reverse-oriented transfer rows', async () => {
   const statements = [];
   const database = { query: async (sql) => {
