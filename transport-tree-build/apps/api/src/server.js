@@ -145,6 +145,46 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
             serviceCalendar: row.serviceCalendar, serviceStart: row.serviceStart, serviceEnd: row.serviceEnd } }));
         return send(response, 200, { type: 'FeatureCollection', features });
       }
+      const patternTripsMatch = url.pathname.match(/^\/api\/patterns\/([^/]+)\/trips$/);
+      if (request.method === 'GET' && patternTripsMatch) {
+        if (!database) return send(response, 503, { error: 'База транспортных данных не подключена.' });
+        const serviceDate = url.searchParams.get('date') ?? '';
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(serviceDate)) {
+          return send(response, 400, { error: 'Параметр date обязателен и должен иметь формат YYYY-MM-DD.' });
+        }
+        const parsedDate = new Date(serviceDate + 'T00:00:00Z');
+        if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== serviceDate) {
+          return send(response, 400, { error: 'Параметр date содержит некорректную календарную дату.' });
+        }
+        const weekdays = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+        const weekday = weekdays[parsedDate.getUTCDay()];
+        const patternId = decodeURIComponent(patternTripsMatch[1]);
+        const result = await database.query(`SELECT t.id AS "tripId",t.service_id AS "serviceId",
+          t.start_time AS "startTime",t.end_time AS "endTime",t.metadata,
+          COALESCE(jsonb_agg(jsonb_build_object(
+            'stopId',st.stop_id,'sequence',st.stop_sequence,'arrivalTime',st.arrival_time,
+            'departureTime',st.departure_time,'pickupType',st.pickup_type,
+            'dropOffType',st.drop_off_type,'timepoint',st.timepoint
+          ) ORDER BY st.stop_sequence) FILTER (WHERE st.trip_id IS NOT NULL),'[]'::jsonb) AS "stopTimes"
+          FROM service_trips t
+          JOIN route_patterns p ON p.id=t.pattern_id
+          LEFT JOIN trip_stop_times st ON st.trip_id=t.id
+          WHERE t.pattern_id=$1 AND (
+            COALESCE(p.service_calendar->'addedDates','[]'::jsonb) ? $2
+            OR (
+              NOT (COALESCE(p.service_calendar->'removedDates','[]'::jsonb) ? $2)
+              AND (p.service_calendar->>'startDate' IS NULL OR p.service_calendar->>'startDate' <= $2)
+              AND (p.service_calendar->>'endDate' IS NULL OR p.service_calendar->>'endDate' >= $2)
+              AND (
+                p.service_calendar->'days' IS NULL
+                OR p.service_calendar->'days' @> to_jsonb(ARRAY[$3::text])
+              )
+            )
+          )
+          GROUP BY t.id
+          ORDER BY t.start_time NULLS LAST,t.id`, [patternId, serviceDate, weekday]);
+        return send(response, 200, { patternId, serviceDate, items: result.rows });
+      }
       const connectionMatch = url.pathname.match(/^\/api\/routes\/([^/]+)\/connections$/);
       if (request.method === 'GET' && connectionMatch) {
         if (!database) return send(response, 503, { error: 'База транспортных данных не подключена.' });
