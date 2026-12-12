@@ -41,12 +41,22 @@ test('imports arrays with batched SQL statements in one transaction', async () =
   const dataset = validDataset();
   dataset.stops.push({ id: 's2', name: 'Stop 2', lon: 37.61, lat: 55.71 });
   dataset.transfers.push({ id: 'walk-1', fromStopId: 's1', toStopId: 's2', distanceM: 120 });
+  dataset.trips = [{ id: 'trip-1', routeId: 'r1', patternId: 'p1', serviceId: 'WEEKDAY', startTime: '24:00:00', endTime: '24:10:00' }];
+  dataset.tripStopTimes = [
+    { tripId: 'trip-1', stopId: 's1', sequence: 0, arrivalTime: '24:00:00', departureTime: '24:00:00' },
+    { tripId: 'trip-1', stopId: 's2', sequence: 1, arrivalTime: '24:10:00', departureTime: '24:10:00' }
+  ];
   const result = await importDataset(database, dataset);
   assert.equal(result.sourceId, 'official-demo');
   assert.equal(result.counts.routes, 1);
+  assert.equal(result.counts.trips, 1);
+  assert.equal(result.counts.tripStopTimes, 2);
+  assert.ok(calls.some((call) => call.sql.includes('INSERT INTO service_trips')));
+  assert.ok(calls.some((call) => call.sql.includes('INSERT INTO trip_stop_times')));
   assert.ok(calls.some((call) => call.sql.includes('jsonb_to_recordset')));
-  assert.equal(calls.filter((call) => call.sql.includes('jsonb_to_recordset')).length, 6);
+  assert.equal(calls.filter((call) => call.sql.includes('jsonb_to_recordset')).length, 8);
   assert.equal(calls[0].sql, 'BEGIN');
+  assert.ok(calls.some((call) => call.sql.includes('DELETE FROM service_trips')));
   assert.ok(calls.some((call) => call.sql.includes('DELETE FROM routes')));
   assert.ok(calls.some((call) => call.sql.includes('DELETE FROM transfers')));
   assert.equal(calls.at(-1).sql, 'COMMIT');
@@ -70,4 +80,29 @@ test('rejects duplicate route-stop sequence entries and malformed line geometry'
   assert.equal(result.valid, false);
   assert.ok(result.errors.some((error) => error.includes('некорректные координаты')));
   assert.ok(result.errors.some((error) => error.includes('Дублируется позиция')));
+});
+
+
+test('validates individual trip references, times and stop sequences', () => {
+  const dataset = validDataset();
+  dataset.stops.push({ id: 's2', name: 'Stop 2', lon: 37.61, lat: 55.71 });
+  dataset.trips = [{ id: 'trip-1', routeId: 'r1', patternId: 'p1', serviceId: 'WEEKDAY', startTime: '24:00:00', endTime: '24:10:00' }];
+  dataset.tripStopTimes = [
+    { tripId: 'trip-1', stopId: 's1', sequence: 0, departureTime: '24:00:00' },
+    { tripId: 'trip-1', stopId: 's2', sequence: 1, arrivalTime: '24:10:00' }
+  ];
+  assert.deepEqual(validateDataset(dataset), { valid: true, errors: [] });
+});
+
+test('rejects duplicate or broken trip stop-time references and malformed timepoint values', () => {
+  const dataset = validDataset();
+  dataset.stops.push({ id: 's2', name: 'Stop 2', lon: 37.61, lat: 55.71 });
+  dataset.trips = [{ id: 'trip-1', routeId: 'r1', patternId: 'p1', serviceId: 'WEEKDAY' }];
+  dataset.tripStopTimes = [
+    { tripId: 'trip-1', stopId: 's1', sequence: 0, departureTime: '08:00:00' },
+    { tripId: 'missing-trip', stopId: 's2', sequence: 0, departureTime: '08:10:00', timepoint: 'false' }
+  ];
+  const result = validateDataset(dataset);
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some((error) => error.includes('неизвестный tripId')));
 });
