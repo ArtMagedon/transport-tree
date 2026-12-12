@@ -55,6 +55,7 @@ jobs:
           cat > .env <<'ENV'
           POSTGRES_PASSWORD=ci-postgres-password
           ADMIN_TOKEN=ci-admin-token
+          ALLOW_TEST_DATASETS=true
           GEOCODER_CONTACT=ci@example.invalid
           ENV
           cleanup() { docker compose down -v; }
