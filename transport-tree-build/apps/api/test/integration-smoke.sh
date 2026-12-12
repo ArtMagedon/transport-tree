@@ -21,6 +21,9 @@ printf '%s' "$nearby" | jq -e 'any(.routes[]; .id == "CI-R1" and ((.nearestDista
 connections="$(curl --fail --silent --show-error "$API_BASE/api/routes/CI-R1/connections?maxDistance=300")"
 printf '%s' "$connections" | jq -e 'any(.connections[]; .route.routeId == "CI-R2")' >/dev/null
 
+date_connections="$(curl --fail --silent --show-error "$API_BASE/api/routes/CI-R1/connections?maxDistance=300&date=2026-12-12")"
+printf '%s' "$date_connections" | jq -e '.serviceDate == "2026-12-12" and any(.connections[]; .route.routeId == "CI-R2" and .edge.timing.status == "unknown" and .edge.timing.matches[0].arrivingTripId == "CI-T1" and .edge.timing.matches[0].departingTripId == "CI-T2")' >/dev/null
+
 map_data="$(curl --fail --silent --show-error \
   "$API_BASE/api/map/routes?bbox=37.60,55.74,37.63,55.77&modes=bus")"
 printf '%s' "$map_data" | jq -e 'any(.features[]; .properties.routeId == "CI-R1") and any(.features[]; .properties.routeId == "CI-R2")' >/dev/null
