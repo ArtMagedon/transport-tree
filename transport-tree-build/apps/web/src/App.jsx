@@ -214,6 +214,7 @@ export default function App() {
     }
 
     const pairTasks = [...patternPairs.values()];
+    const pairErrors = [];
     await mapWithConcurrency(pairTasks, 4, async (pair) => {
       const query = new URLSearchParams({
         toPatternId: pair.targetPatternId,
@@ -242,6 +243,7 @@ export default function App() {
           group.truncated ||= response.truncated === true;
         }
       } catch (error) {
+        pairErrors.push(error.message);
         for (const groupKey of pair.groups) {
           const group = groups.get(groupKey);
           if (group) group.error = error.message;
@@ -250,6 +252,9 @@ export default function App() {
     });
 
     if (refreshId !== connectionRefreshIdRef.current) return;
+    if (pairErrors.length) {
+      setNotice(`Не удалось проверить расписание для ${pairErrors.length} сочетаний вариантов движения: ${pairErrors[0]}`);
+    }
 
     const result = {};
     for (const group of groups.values()) {
@@ -285,6 +290,7 @@ export default function App() {
   }, []);
 
   const setNewOrigin = useCallback((point, label = 'Точка на карте') => {
+    connectionRefreshIdRef.current += 1;
     const nextOrigin = { ...point, label };
     originRef.current = nextOrigin;
     setOrigin(nextOrigin);
@@ -491,6 +497,7 @@ export default function App() {
   };
 
   const clearProject = () => {
+    connectionRefreshIdRef.current += 1;
     commitGraph(null);
     rootCandidatesRef.current = new Map();
     setRootCandidates([]);
@@ -586,7 +593,7 @@ export default function App() {
                   <strong>{node.shortName ?? node.routeId}</strong>
                   <span>{node.longName || mode?.name || node.modeId}</span>
                   {parents.length > 1 && <small>Связей с родителями: {parents.length}</small>}
-                  {parents.map((edge) => edge.timing && <small key={edge.transferId} className={`transfer-timing ${edge.timing.status}`}>{timingSummary(edge.timing)}</small>)}
+                  {parents.map((edge) => edge.timing && <small key={`${edge.sourceRouteId}:${edge.transferId}`} className={`transfer-timing ${edge.timing.status}`}>{timingSummary(edge.timing)}</small>)}
                 </div>
                 <button className="remove-node" onClick={() => void selectRoute(node.routeId)} title="Убрать маршрут">×</button>
               </div>
