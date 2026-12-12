@@ -246,7 +246,7 @@ export default function App() {
             (match.transferType ?? 'same_stop') === (group.edge.transferType ?? 'same_stop')
           );
           for (const match of matchingItems) {
-            const key = `${match.fromTripId}|${match.toTripId}|${match.fromStopId}|${match.toStopId}`;
+            const key = `${match.transferId ?? 'same-stop'}|${match.requiredTransferSeconds ?? 'unknown'}|${match.fromTripId}|${match.toTripId}|${match.fromStopId}|${match.toStopId}`;
             group.matches.set(key, {
               ...match,
               fromPatternId: pair.sourcePatternId,
