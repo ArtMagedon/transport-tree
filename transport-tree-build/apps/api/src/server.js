@@ -149,7 +149,7 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
       if (request.method === 'GET' && patternTripsMatch) {
         if (!database) return send(response, 503, { error: 'База транспортных данных не подключена.' });
         const serviceDate = url.searchParams.get('date') ?? '';
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(serviceDate)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate)) {
           return send(response, 400, { error: 'Параметр date обязателен и должен иметь формат YYYY-MM-DD.' });
         }
         const parsedDate = new Date(serviceDate + 'T00:00:00Z');
