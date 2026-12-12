@@ -353,6 +353,7 @@ export async function convertGtfsDirectory(directory, options = {}) {
 
   const patterns = [];
   const routeStops = [];
+  const patternIdByTripId = new Map();
   for (const group of patternGroups.values()) {
     const calendar = calendars.get(group.serviceId);
     if (!calendar) throw new Error("Для service_id=" + group.serviceId + " отсутствует календарь обслуживания.");
@@ -384,10 +385,57 @@ export async function convertGtfsDirectory(directory, options = {}) {
         patternAggregation: "route+service+direction+headsign+shape+ordered-stops"
       }
     });
+    group.trips.forEach((trip) => patternIdByTripId.set(trip.trip_id, patternId));
     group.stopIds.forEach((stopId, index) => {
       routeStops.push({ patternId, stopId, sequence: index });
     });
   }
+
+  // Keep the original GTFS trip and stop-time records; patterns are only a spatial grouping.
+  const trips = [];
+  for (const trip of tripRows) {
+    const rows = (timesByTrip.get(trip.trip_id) ?? []).slice()
+      .sort((a, b) => Number(a.stop_sequence) - Number(b.stop_sequence));
+    const first = rows[0];
+    const last = rows.at(-1);
+    const startSeconds = parseGtfsTime(first.departure_time || first.arrival_time);
+    const endSeconds = parseGtfsTime(last.arrival_time || last.departure_time);
+    const agency = trip.route_id ? routes.find((route) => route.externalId === trip.route_id)?.operator : null;
+    trips.push({
+      id: stableId("trip", source.id, trip.trip_id),
+      routeId: stableId("route", source.id, trip.route_id),
+      patternId: patternIdByTripId.get(trip.trip_id),
+      serviceId: trip.service_id,
+      startTime: startSeconds === null ? null : formatGtfsTime(startSeconds),
+      endTime: endSeconds === null ? null : formatGtfsTime(endSeconds),
+      metadata: {
+        gtfsTripId: trip.trip_id,
+        gtfsRouteId: trip.route_id,
+        gtfsServiceId: trip.service_id,
+        gtfsShapeId: trip.shape_id || null,
+        directionId: trip.direction_id ?? null,
+        headsign: trip.trip_headsign || null,
+        blockId: trip.block_id || null,
+        wheelchairAccessible: trip.wheelchair_accessible ? Number(trip.wheelchair_accessible) : null,
+        bikesAllowed: trip.bikes_allowed ? Number(trip.bikes_allowed) : null,
+        agency: agency || null
+      }
+    });
+  }
+  const tripIdByExternalId = new Map(tripRows.map((trip) => [
+    trip.trip_id,
+    stableId("trip", source.id, trip.trip_id)
+  ]));
+  const tripStopTimes = stopTimeRows.map((row) => ({
+    tripId: tripIdByExternalId.get(row.trip_id),
+    stopId: stopsByExternalId.get(row.stop_id)?.id,
+    sequence: Number(row.stop_sequence),
+    arrivalTime: row.arrival_time || null,
+    departureTime: row.departure_time || null,
+    pickupType: row.pickup_type === "" || row.pickup_type === undefined ? 0 : Number(row.pickup_type),
+    dropOffType: row.drop_off_type === "" || row.drop_off_type === undefined ? 0 : Number(row.drop_off_type),
+    timepoint: row.timepoint === "" || row.timepoint === undefined ? true : row.timepoint !== "0"
+  }));
 
   const warnings = [...report.warnings];
   const transfers = [];
@@ -430,6 +478,8 @@ export async function convertGtfsDirectory(directory, options = {}) {
     stops,
     patterns,
     routeStops,
+    trips,
+    tripStopTimes,
     transfers,
     metadata: {
       converter: "Transport Tree GTFS Schedule adapter",
