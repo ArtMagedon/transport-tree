@@ -183,4 +183,11 @@ test('does not return same-route transfers by default and exposes result truncat
   });
   assert.equal(capped.connections.length, 1);
   assert.equal(capped.truncated, true);
+  const exactCap = findScheduledTransfers({
+    fromTrips: [trip('A1', 'A', [{ stopId: 'S1', arrivalTime: '08:00:00' }])],
+    toTrips: [trip('B1', 'B', [{ stopId: 'S1', departureTime: '08:05:00' }])],
+    maxResults: 1
+  });
+  assert.equal(exactCap.connections.length, 1);
+  assert.equal(exactCap.truncated, false);
 });
