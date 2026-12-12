@@ -216,3 +216,99 @@ test('pattern timetable endpoint rejects missing and impossible service dates', 
     assert.equal(invalid.status, 400);
   });
 });
+
+
+test('scheduled connections endpoint compares individual trips and transfer durations', async () => {
+  const calls = [];
+  const database = {
+    query: async (sql, params = []) => {
+      calls.push({ sql, params });
+      if (sql.includes('FROM transfers')) {
+        return { rows: [{
+          id: 'W1',
+          fromStopId: 'S1',
+          toStopId: 'S2',
+          durationSeconds: 120,
+          type: 'minimum_time',
+          distanceM: '250'
+        }] };
+      }
+      if (params[0] === 'pattern-from') {
+        return { rows: [{
+          tripId: 'trip-from',
+          routeId: 'route-from',
+          serviceId: 'weekday',
+          stopTimes: [{
+            stopId: 'S1', sequence: 1, arrivalTime: '08:00:00',
+            departureTime: '08:00:00', dropOffType: 0, timepoint: true
+          }]
+        }] };
+      }
+      return { rows: [{
+        tripId: 'trip-to',
+        routeId: 'route-to',
+        serviceId: 'weekday',
+        stopTimes: [{
+          stopId: 'S2', sequence: 1, arrivalTime: '08:10:00',
+          departureTime: '08:10:00', pickupType: 0, timepoint: true
+        }]
+      }] };
+    }
+  };
+  await withServer(createHandler({ database }), async (base) => {
+    const response = await fetch(`${base}/api/patterns/pattern-from/scheduled-connections?toPatternId=pattern-to&date=2026-12-12&maxWaitSeconds=600`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.items.length, 1);
+    assert.equal(body.items[0].fromTripId, 'trip-from');
+    assert.equal(body.items[0].toTripId, 'trip-to');
+    assert.equal(body.items[0].requiredTransferSeconds, 120);
+    assert.equal(body.items[0].connectionSlackSeconds, 480);
+    assert.equal(body.items[0].transferTimeKnown, true);
+    assert.equal(body.assumptions.distanceIsNotConvertedToWalkingTime, true);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls[0].params, ['pattern-from', '2026-12-12', 'sat']);
+    assert.deepEqual(calls[1].params, ['pattern-to', '2026-12-12', 'sat']);
+    assert.match(calls[2].sql, /FROM transfers/);
+    assert.deepEqual(calls[2].params, [['S1'], ['S2']]);
+  });
+});
+
+test('scheduled connections endpoint can return same-stop timing matches without claiming a known transfer duration', async () => {
+  let queryCount = 0;
+  const database = {
+    query: async (_sql, params = []) => {
+      queryCount += 1;
+      if (queryCount === 1) return { rows: [{
+        tripId: 'trip-from', routeId: 'route-from',
+        stopTimes: [{ stopId: 'S1', arrivalTime: '08:00:00', dropOffType: 0 }]
+      }] };
+      if (queryCount === 2) return { rows: [{
+        tripId: 'trip-to', routeId: 'route-to',
+        stopTimes: [{ stopId: 'S1', departureTime: '08:05:00', pickupType: 0 }]
+      }] };
+      return { rows: [] };
+    }
+  };
+  await withServer(createHandler({ database }), async (base) => {
+    const response = await fetch(`${base}/api/patterns/p1/scheduled-connections?toPatternId=p2&date=2026-12-12`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.items.length, 1);
+    assert.equal(body.items[0].transferTimeKnown, false);
+    assert.equal(body.items[0].timingStatus, 'schedule_match_transfer_time_unknown');
+    assert.equal(body.assumptions.sameStopBufferSeconds, null);
+  });
+});
+
+test('scheduled connections endpoint validates dates and numeric query limits', async () => {
+  const database = { query: async () => ({ rows: [] }) };
+  await withServer(createHandler({ database }), async (base) => {
+    const missingTarget = await fetch(`${base}/api/patterns/p1/scheduled-connections?date=2026-12-12`);
+    assert.equal(missingTarget.status, 400);
+    const invalidDate = await fetch(`${base}/api/patterns/p1/scheduled-connections?toPatternId=p2&date=2026-02-31`);
+    assert.equal(invalidDate.status, 400);
+    const excessiveWait = await fetch(`${base}/api/patterns/p1/scheduled-connections?toPatternId=p2&date=2026-12-12&maxWaitSeconds=999999`);
+    assert.equal(excessiveWait.status, 400);
+  });
+});
