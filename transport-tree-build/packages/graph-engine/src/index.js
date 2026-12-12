@@ -277,7 +277,19 @@ export function findScheduledTransfers({
           if (waitSeconds - requiredTransferSeconds > maxWait) break;
           if (target.tripId === fromTrip.tripId) continue;
           if (!includeSameRoute && target.routeId === fromTrip.routeId) continue;
-          const durationKnown = transferDuration !== null || (link.isSameStop && sameStopBufferSeconds !== null);
+          const durationKnown = transferDuration !== null;
+          const transferTimeSource = durationKnown
+            ? 'gtfs_min_transfer_time'
+            : link.isSameStop && sameStopBufferSeconds !== null
+              ? 'configured_same_stop_buffer'
+              : minimumBuffer > 0
+                ? 'configured_minimum_connection'
+                : 'unknown';
+          const timingStatus = durationKnown
+            ? 'schedule_and_gtfs_transfer_time_checked'
+            : transferTimeSource === 'unknown'
+              ? 'schedule_match_transfer_time_unknown'
+              : 'schedule_with_configured_buffer';
           if (connections.length >= cap) {
             truncated = true;
             break;
@@ -295,10 +307,11 @@ export function findScheduledTransfers({
             requiredTransferSeconds,
             connectionSlackSeconds: waitSeconds - requiredTransferSeconds,
             transferTimeKnown: durationKnown,
+            transferTimeSource,
             transferId: link.transferId,
             transferType: link.transferType,
             approximate: Boolean(fromStopTime.timepoint === false || target.approximate),
-            timingStatus: durationKnown ? 'schedule_and_transfer_time_checked' : 'schedule_match_transfer_time_unknown'
+            timingStatus
           });
         }
         if (truncated) break;
