@@ -230,3 +230,16 @@ test("GTFS times may use a one-digit or extended hour field", async (t) => {
   const report = await validateGtfsDirectory(directory);
   assert.equal(report.ok, true, report.errors.join("\n"));
 });
+
+
+test("minimum-time transfers require a non-negative min_transfer_time", async (t) => {
+  const directory = await makeFeed(t, {
+    "transfers.txt": [
+      "from_stop_id,to_stop_id,transfer_type,min_transfer_time",
+      "S1,S2,2,"
+    ].join("\n") + "\n"
+  });
+  const report = await validateGtfsDirectory(directory);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some((message) => message.includes("requires min_transfer_time")));
+});

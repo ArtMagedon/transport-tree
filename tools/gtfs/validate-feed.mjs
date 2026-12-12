@@ -298,6 +298,9 @@ export async function validateGtfsDirectory(directory) {
           (!Number.isInteger(Number(transfer.min_transfer_time)) || Number(transfer.min_transfer_time) < 0)) {
         errors.push("transfers.txt row " + (index + 2) + " has an invalid min_transfer_time");
       }
+      if (transfer.transfer_type === "2" && transfer.min_transfer_time === "") {
+        errors.push("transfers.txt row " + (index + 2) + " requires min_transfer_time for transfer_type 2");
+      }
     }
   }
 
