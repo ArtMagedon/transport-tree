@@ -205,6 +205,14 @@ curl --fail "http://localhost:3001/api/patterns/<pattern-id>/trips?date=2026-12-
 
 Ответ включает рейсы и упорядоченный массив stopTimes с временем прибытия/отправления и типами посадки/высадки. Дата обязательна: endpoint учитывает календарные дни, startDate/endDate и исключения addedDates/removedDates.
 
+Для поиска пересадок между двумя вариантами движения на эту дату используется Graph Engine:
+
+~~~bash
+curl --fail "http://localhost:3001/api/patterns/<from-pattern-id>/scheduled-connections?toPatternId=<to-pattern-id>&date=2026-12-12&maxWaitSeconds=3600"
+~~~
+
+В выдаче есть время ожидания, минимальная длительность перехода, остаточный запас и `timingStatus`. Значение `schedule_match_transfer_time_unknown` означает, что расписания совместимы, но физическое время перехода неизвестно; прямое расстояние между остановками не используется как оценка времени ходьбы. При необходимости можно задать `minimumConnectionSeconds` и `sameStopBufferSeconds`; приблизительные временные точки по умолчанию исключаются.
+
 ## Тестирование
 
 Для предварительной проверки кандидата GTFS (сначала распакуйте ZIP в отдельный каталог) выполните:
