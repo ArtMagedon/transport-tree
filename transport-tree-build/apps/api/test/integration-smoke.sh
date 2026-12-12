@@ -12,7 +12,7 @@ import_result="$(curl --fail --silent --show-error \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H 'Content-Type: application/json' \
   --data-binary @apps/api/test/fixtures/ci-dataset.json)"
-printf '%s' "$import_result" | jq -e '.counts.routes == 2 and .counts.stops == 3 and .counts.patterns == 2' >/dev/null
+printf '%s' "$import_result" | jq -e '.counts.routes == 2 and .counts.stops == 3 and .counts.patterns == 2 and .counts.trips == 2 and .counts.tripStopTimes == 4' >/dev/null
 
 nearby="$(curl --fail --silent --show-error \
   "$API_BASE/api/stops/nearby?lon=37.6173&lat=55.7558&radius=150")"
@@ -24,6 +24,10 @@ printf '%s' "$connections" | jq -e 'any(.connections[]; .route.routeId == "CI-R2
 map_data="$(curl --fail --silent --show-error \
   "$API_BASE/api/map/routes?bbox=37.60,55.74,37.63,55.77&modes=bus")"
 printf '%s' "$map_data" | jq -e 'any(.features[]; .properties.routeId == "CI-R1") and any(.features[]; .properties.routeId == "CI-R2")' >/dev/null
+
+timetable="$(curl --fail --silent --show-error \
+  "$API_BASE/api/patterns/CI-P1/trips?date=2026-12-12")"
+printf '%s' "$timetable" | jq -e '.items | length == 1 and .[0].tripId == "CI-T1" and (.[0].stopTimes | length == 2)' >/dev/null
 
 web_html="$(curl --fail --silent --show-error "$WEB_BASE/")"
 printf '%s' "$web_html" | grep -q 'Transport Tree'
