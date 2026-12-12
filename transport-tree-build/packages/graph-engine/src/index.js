@@ -230,7 +230,7 @@ export function findScheduledTransfers({
   };
   if (sameStopBufferSeconds !== null || minimumConnectionSeconds >= 0) {
     for (const stopId of targetEventsByStop.keys()) {
-      addLink(stopId, stopId, sameStopBufferSeconds, null, 'same_stop', true);
+      addLink(stopId, stopId, null, null, 'same_stop', true);
     }
   }
   for (const transfer of transfers) {
@@ -262,7 +262,8 @@ export function findScheduledTransfers({
       for (const link of links) {
         const targetEvents = targetEventsByStop.get(link.toStopId) ?? [];
         const transferDuration = link.durationSeconds;
-        const requiredTransferSeconds = Math.max(minimumBuffer, transferDuration ?? 0);
+        const configuredSameStopBuffer = link.isSameStop ? (sameStopBufferSeconds ?? 0) : 0;
+        const requiredTransferSeconds = Math.max(minimumBuffer, transferDuration ?? 0, configuredSameStopBuffer);
         const firstFeasible = arrivalSeconds + requiredTransferSeconds;
         let low = 0;
         let high = targetEvents.length;
