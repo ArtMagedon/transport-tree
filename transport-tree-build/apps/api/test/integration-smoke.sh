@@ -12,11 +12,14 @@ import_result="$(curl --fail --silent --show-error \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H 'Content-Type: application/json' \
   --data-binary @apps/api/test/fixtures/ci-dataset.json)"
-printf '%s' "$import_result" | jq -e '.counts.routes == 2 and .counts.stops == 3 and .counts.patterns == 2' >/dev/null
+printf '%s' "$import_result" | jq -e '.counts.routes == 2 and .counts.stops == 3 and .counts.patterns == 2 and .counts.trips == 2 and .counts.tripStopTimes == 4' >/dev/null
 
 nearby="$(curl --fail --silent --show-error \
   "$API_BASE/api/stops/nearby?lon=37.6173&lat=55.7558&radius=150")"
 printf '%s' "$nearby" | jq -e 'any(.routes[]; .id == "CI-R1" and ((.nearestDistanceM | tonumber) < 1))' >/dev/null
+
+timetable="$(curl --fail --silent --show-error "$API_BASE/api/routes/CI-R1/timetable?date=2026-12-12")"
+printf '%s' "$timetable" | jq -e '.items | length == 1 and .[0].tripId == "CI-T1" and (.[0].stopTimes | length) == 2' >/dev/null
 
 connections="$(curl --fail --silent --show-error "$API_BASE/api/routes/CI-R1/connections?maxDistance=300")"
 printf '%s' "$connections" | jq -e 'any(.connections[]; .route.routeId == "CI-R2")' >/dev/null
