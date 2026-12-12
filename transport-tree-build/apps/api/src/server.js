@@ -2,6 +2,7 @@ import http from 'node:http';
 import { URL } from 'node:url';
 import { createDatabase } from './database.js';
 import { importDataset } from './importer.js';
+import { matchTripTransfers } from '@transport-tree/graph-engine';
 
 const DEFAULT_MODES = [
   { id: 'bus', name: 'Автобус / электробус', color: '#1d9a64' },
@@ -191,21 +192,35 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
         const routeId = decodeURIComponent(connectionMatch[1]);
         const maxDistance = Number(url.searchParams.get('maxDistance') ?? 300);
         if (!Number.isFinite(maxDistance) || maxDistance < 0 || maxDistance > 1000) return send(response, 400, { error: 'maxDistance должен быть в диапазоне 0–1000 м.' });
+
+        const serviceDate = url.searchParams.get('date');
+        let weekday = null;
+        if (serviceDate !== null) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate)) {
+            return send(response, 400, { error: 'Параметр date должен иметь формат YYYY-MM-DD.' });
+          }
+          const parsedDate = new Date(serviceDate + 'T00:00:00Z');
+          if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== serviceDate) {
+            return send(response, 400, { error: 'Параметр date содержит некорректную календарную дату.' });
+          }
+          weekday = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][parsedDate.getUTCDay()];
+        }
+
         const result = await database.query(`WITH source_stops AS (
           SELECT DISTINCT rs.stop_id FROM route_patterns rp JOIN route_stops rs ON rs.pattern_id=rp.id WHERE rp.route_id=$1
         ), links AS (
-          SELECT source.stop_id AS from_stop_id,target.stop_id AS to_stop_id,0::numeric AS distance_m,'same_stop'::text AS transfer_type
+          SELECT source.stop_id AS from_stop_id,target.stop_id AS to_stop_id,0::numeric AS distance_m,
+            'same_stop'::text AS transfer_type,NULL::integer AS duration_s
           FROM source_stops source JOIN route_stops target ON target.stop_id=source.stop_id
           UNION
-          SELECT t.from_stop_id,t.to_stop_id,t.distance_m,t.transfer_type FROM transfers t
+          SELECT t.from_stop_id,t.to_stop_id,t.distance_m,t.transfer_type,t.duration_s
+          FROM transfers t
           WHERE t.distance_m <= $2 AND t.from_stop_id IN (SELECT stop_id FROM source_stops)
-          UNION
-          SELECT t.to_stop_id AS from_stop_id,t.from_stop_id AS to_stop_id,t.distance_m,t.transfer_type FROM transfers t
-          WHERE t.distance_m <= $2 AND t.to_stop_id IN (SELECT stop_id FROM source_stops)
         )
         SELECT DISTINCT r.id AS "routeId",r.short_name AS "shortName",r.long_name AS "longName",r.mode_id AS "modeId",
           COALESCE(r.official_color,m.color) AS color,source_pattern.id AS "sourcePatternId",target_pattern.id AS "targetPatternId",
-          links.from_stop_id AS "fromStopId",links.to_stop_id AS "toStopId",links.distance_m AS "distanceM",links.transfer_type AS "transferType",
+          links.from_stop_id AS "fromStopId",links.to_stop_id AS "toStopId",links.distance_m AS "distanceM",
+          links.transfer_type AS "transferType",links.duration_s AS "durationSeconds",
           source_pattern.service_calendar AS "sourceCalendar",target_pattern.service_calendar AS "targetCalendar",
           source_pattern.service_start AS "sourceStart",source_pattern.service_end AS "sourceEnd",
           target_pattern.service_start AS "targetStart",target_pattern.service_end AS "targetEnd"
@@ -215,16 +230,88 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
         JOIN route_patterns target_pattern ON target_pattern.id=target_rs.pattern_id
         JOIN routes r ON r.id=target_pattern.route_id JOIN transport_modes m ON m.id=r.mode_id
         WHERE r.id<>$1 ORDER BY r.short_name LIMIT 1000`, [routeId, maxDistance]);
-        const connections = result.rows.filter((row) => {
-          if (!schedulesOverlap(row.sourceCalendar, row.sourceStart, row.sourceEnd, row.targetCalendar, row.targetStart, row.targetEnd)) return false;
-          return true;
-        }).map((row) => ({ route: { routeId: row.routeId, shortName: row.shortName, longName: row.longName, modeId: row.modeId, color: row.color },
-          edge: { sourceRouteId: routeId, targetRouteId: row.routeId,
-            transferId: `${row.fromStopId}:${row.toStopId}:${row.transferType}`, fromStopId: row.fromStopId, toStopId: row.toStopId,
-            distanceM: Number(row.distanceM), transferType: row.transferType } }));
-        return send(response, 200, { routeId, connections });
+
+        let candidates = result.rows;
+        if (serviceDate !== null) {
+          const patternIds = [...new Set(candidates.flatMap((row) => [row.sourcePatternId, row.targetPatternId]))];
+          const stopIds = [...new Set(candidates.flatMap((row) => [row.fromStopId, row.toStopId]))];
+          if (!patternIds.length || !stopIds.length) return send(response, 200, { routeId, serviceDate, connections: [] });
+
+          const scheduleResult = await database.query(`SELECT t.pattern_id AS "patternId",t.id AS "tripId",
+            st.stop_id AS "stopId",st.arrival_time AS "arrivalTime",st.departure_time AS "departureTime",
+            st.pickup_type AS "pickupType",st.drop_off_type AS "dropOffType",st.timepoint
+            FROM service_trips t
+            JOIN route_patterns p ON p.id=t.pattern_id
+            JOIN trip_stop_times st ON st.trip_id=t.id
+            WHERE t.pattern_id=ANY($1::text[]) AND st.stop_id=ANY($2::text[])
+              AND (
+                COALESCE(p.service_calendar->'addedDates','[]'::jsonb) ? $3
+                OR (
+                  NOT (COALESCE(p.service_calendar->'removedDates','[]'::jsonb) ? $3)
+                  AND (p.service_calendar->>'startDate' IS NULL OR p.service_calendar->>'startDate' <= $3)
+                  AND (p.service_calendar->>'endDate' IS NULL OR p.service_calendar->>'endDate' >= $3)
+                  AND (p.service_calendar->'days' IS NULL OR p.service_calendar->'days' @> to_jsonb(ARRAY[$4::text]))
+                )
+              )
+            ORDER BY t.pattern_id,st.stop_id,t.start_time NULLS LAST,st.stop_sequence
+            LIMIT 50000`, [patternIds, stopIds, serviceDate, weekday]);
+
+          const eventsByPatternStop = new Map();
+          for (const row of scheduleResult.rows) {
+            const key = `${row.patternId}\u0000${row.stopId}`;
+            if (!eventsByPatternStop.has(key)) eventsByPatternStop.set(key, { arrivals: [], departures: [] });
+            const events = eventsByPatternStop.get(key);
+            if (row.arrivalTime) events.arrivals.push({
+              tripId: row.tripId, time: row.arrivalTime, dropOffType: Number(row.dropOffType ?? 0), timepoint: row.timepoint
+            });
+            if (row.departureTime) events.departures.push({
+              tripId: row.tripId, time: row.departureTime, pickupType: Number(row.pickupType ?? 0), timepoint: row.timepoint
+            });
+          }
+
+          candidates = candidates.map((row) => {
+            const source = eventsByPatternStop.get(`${row.sourcePatternId}\u0000${row.fromStopId}`) ?? { arrivals: [], departures: [] };
+            const target = eventsByPatternStop.get(`${row.targetPatternId}\u0000${row.toStopId}`) ?? { arrivals: [], departures: [] };
+            const timed = row.transferType === 'timed';
+            const duration = row.durationSeconds === null || row.durationSeconds === undefined
+              ? null
+              : Number(row.durationSeconds);
+            const matching = matchTripTransfers(source.arrivals, target.departures, {
+              timed,
+              requiredTransferSeconds: duration,
+              limit: 10
+            });
+            if (!matching.matches.length) return null;
+            return {
+              ...row,
+              timing: {
+                serviceDate,
+                status: scheduleResult.rows.length >= 50000 ? 'incomplete' : matching.status,
+                transferType: row.transferType,
+                requiredTransferSeconds: timed ? null : duration,
+                matchCount: matching.totalMatches,
+                matches: matching.matches
+              }
+            };
+          }).filter(Boolean);
+        }
+
+        const connections = candidates.filter((row) => {
+          if (serviceDate !== null) return true;
+          return schedulesOverlap(row.sourceCalendar, row.sourceStart, row.sourceEnd, row.targetCalendar, row.targetStart, row.targetEnd);
+        }).map((row) => ({
+          route: { routeId: row.routeId, shortName: row.shortName, longName: row.longName, modeId: row.modeId, color: row.color },
+          edge: {
+            sourceRouteId: routeId, targetRouteId: row.routeId,
+            transferId: `${row.fromStopId}:${row.toStopId}:${row.transferType}`,
+            fromStopId: row.fromStopId, toStopId: row.toStopId,
+            distanceM: Number(row.distanceM), transferType: row.transferType,
+            ...(row.timing ? { timing: row.timing } : {})
+          }
+        }));
+        return send(response, 200, { routeId, ...(serviceDate !== null ? { serviceDate } : {}), connections });
       }
-      if (request.method === 'POST' && url.pathname === '/api/admin/import') {
+            if (request.method === 'POST' && url.pathname === '/api/admin/import') {
         if (!adminToken || request.headers.authorization !== `Bearer ${adminToken}`) return send(response, 401, { error: 'Недостаточно прав для импорта.' });
         if (!database) return send(response, 503, { error: 'База данных не подключена.' });
         const body = await readJson(request, 30 * 1024 * 1024);
