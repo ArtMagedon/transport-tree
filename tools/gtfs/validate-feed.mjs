@@ -151,6 +151,17 @@ export async function validateGtfsDirectory(directory) {
   const stopTimes = tables["stop_times.txt"] ?? [];
 
   if (agencies.length === 0) errors.push("agency.txt must contain at least one agency");
+  for (const [index, agency] of agencies.entries()) {
+    if (!agency.agency_timezone) {
+      errors.push("agency.txt row " + (index + 2) + " has an empty agency_timezone");
+    } else {
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: agency.agency_timezone }).format(0);
+      } catch {
+        errors.push("agency.txt row " + (index + 2) + " has an invalid IANA agency_timezone");
+      }
+    }
+  }
   const routeHeaders = new Set(Object.keys(routes[0] ?? {}));
   if (!routeHeaders.has("route_short_name") && !routeHeaders.has("route_long_name")) {
     errors.push("routes.txt must contain route_short_name or route_long_name");
@@ -166,6 +177,14 @@ export async function validateGtfsDirectory(directory) {
 
   const stopById = new Map(stops.map((stop) => [stop.stop_id, stop]));
   for (const [index, stop] of stops.entries()) {
+    if (stop.parent_station) {
+      const parent = stopById.get(stop.parent_station);
+      if (!parent) {
+        errors.push("stops.txt row " + (index + 2) + " references unknown parent_station " + stop.parent_station);
+      } else if (parent.location_type !== "1") {
+        errors.push("stops.txt row " + (index + 2) + " parent_station must reference a station with location_type 1");
+      }
+    }
     const locationType = stop.location_type || "0";
     if (!["0", "1", "2", "3", "4"].includes(locationType)) {
       errors.push("stops.txt row " + (index + 2) + " has an invalid location_type");

@@ -221,13 +221,17 @@ export async function convertGtfsDirectory(directory, options = {}) {
     usedStopIds.add(row.from_stop_id);
     usedStopIds.add(row.to_stop_id);
   }
+  for (const externalId of [...usedStopIds]) {
+    const stop = stopByExternalId.get(externalId);
+    if (stop?.parent_station) usedStopIds.add(stop.parent_station);
+  }
 
   const stopsByExternalId = new Map();
   const stops = [];
   for (const externalId of [...usedStopIds].sort()) {
     const stop = stopByExternalId.get(externalId);
     if (!stop) continue;
-    if ((stop.location_type || "0") !== "0") continue;
+    if (!["0", "1"].includes(stop.location_type || "0")) continue;
     const lat = Number(stop.stop_lat);
     const lon = Number(stop.stop_lon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;

@@ -220,3 +220,25 @@ test("rejects feeds whose agencies declare conflicting time zones", async (t) =>
     /единая часовая зона/
   );
 });
+
+
+test("includes parent station records referenced by served platforms", async (t) => {
+  const directory = await makeFeed(t, {
+    "stops.txt": [
+      "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station",
+      "S1,Platform One,55.7500,37.6100,0,ST1",
+      "S2,Platform Two,55.7600,37.6200,0,ST1",
+      "ST1,Station One,55.7550,37.6150,1,"
+    ].join("\n") + "\n"
+  });
+  const converted = await convertGtfsDirectory(directory, {
+    catalog: eligibleCatalog(),
+    sourceId: "official-test-feed"
+  });
+  assert.equal(converted.stops.length, 3);
+  const platform = converted.stops.find((stop) => stop.metadata.gtfsStopId === "S1");
+  const station = converted.stops.find((stop) => stop.metadata.gtfsStopId === "ST1");
+  assert.equal(platform.parentStationId, station.id);
+  assert.equal(converted.routeStops.length, 4);
+  assert.ok(converted.routeStops.every((item) => item.stopId !== station.id));
+});
