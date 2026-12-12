@@ -185,3 +185,32 @@ test("date-only service exceptions are retained without inventing weekly operati
   assert.deepEqual(converted.patterns[0].serviceCalendar.days, []);
   assert.deepEqual(converted.patterns[0].serviceCalendar.addedDates, ["2026-12-05"]);
 });
+
+
+test("rejects an official catalogue entry whose primary URL is outside the mos.ru domain", async (t) => {
+  const directory = await makeFeed(t);
+  const catalog = eligibleCatalog();
+  catalog.sources[0].url = "https://example.invalid/gtfs.zip";
+  await assert.rejects(
+    convertGtfsDirectory(directory, { catalog, sourceId: "official-test-feed" }),
+    /домену mos.ru/
+  );
+});
+
+test("rejects feeds whose agencies declare conflicting time zones", async (t) => {
+  const directory = await makeFeed(t, {
+    "agency.txt": [
+      "agency_name,agency_url,agency_timezone,agency_id",
+      "Moscow Transport,https://example.invalid,Europe/Moscow,A1",
+      "Other Agency,https://example.invalid,Europe/London,A2"
+    ].join("\n") + "\n",
+    "routes.txt": [
+      "route_id,route_short_name,route_type,agency_id",
+      "R1,1,3,A1"
+    ].join("\n") + "\n"
+  });
+  await assert.rejects(
+    convertGtfsDirectory(directory, { catalog: eligibleCatalog(), sourceId: "official-test-feed" }),
+    /единая часовая зона/
+  );
+});
