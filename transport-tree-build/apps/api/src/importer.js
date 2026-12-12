@@ -78,6 +78,7 @@ export function validateDataset(dataset) {
     errors.push('Для наборов с рейсами требуется сохранить tripStopTimes.');
   }
   const tripIds = new Set();
+  const tripExternalIds = new Set();
   for (const trip of trips) {
     if (!trip?.id || !trip.externalId || !trip.serviceId || !patternIds.has(trip.patternId)) {
       errors.push(`Рейс ${trip?.id ?? '(без id)'} должен ссылаться на существующий pattern и иметь externalId/serviceId.`);
@@ -85,6 +86,8 @@ export function validateDataset(dataset) {
     }
     if (tripIds.has(trip.id)) errors.push(`Дублируется рейс ${trip.id}.`);
     tripIds.add(trip.id);
+    if (tripExternalIds.has(trip.externalId)) errors.push(`Дублируется внешний GTFS trip_id ${trip.externalId}.`);
+    tripExternalIds.add(trip.externalId);
     for (const [field, label] of [['wheelchairAccessible', 'wheelchairAccessible'], ['bikesAllowed', 'bikesAllowed']]) {
       if (trip[field] !== undefined && (!Number.isInteger(trip[field]) || trip[field] < 0 || trip[field] > 2)) {
         errors.push(`Рейс ${trip.id}: поле ${label} должно быть целым числом 0, 1 или 2.`);
