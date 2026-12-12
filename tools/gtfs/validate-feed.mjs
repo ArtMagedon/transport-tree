@@ -204,26 +204,38 @@ export async function validateGtfsDirectory(directory) {
   for (const [index, trip] of trips.entries()) {
     if (!routeIds.has(trip.route_id)) errors.push("trips.txt row " + (index + 2) + " references unknown route_id " + trip.route_id);
     if (!serviceIds.has(trip.service_id)) errors.push("trips.txt row " + (index + 2) + " references unknown service_id " + trip.service_id);
-    if (trip.shape_id) tripShapeIds.set(trip.trip_id, trip.shape_id);
+    tripShapeIds.set(trip.trip_id, trip.shape_id || "");
   }
 
-  const stopSequenceByTrip = new Map();
+  const stopSequencesByTrip = new Map();
   const stopCountByTrip = new Map();
   for (const [index, stopTime] of stopTimes.entries()) {
     if (!tripIds.has(stopTime.trip_id)) errors.push("stop_times.txt row " + (index + 2) + " references unknown trip_id " + stopTime.trip_id);
     if (!stopIds.has(stopTime.stop_id)) errors.push("stop_times.txt row " + (index + 2) + " references unknown stop_id " + stopTime.stop_id);
-    if (!isGtfsTime(stopTime.arrival_time) && !isGtfsTime(stopTime.departure_time)) {
-      errors.push("stop_times.txt row " + (index + 2) + " has neither a valid arrival_time nor departure_time");
+
+    const hasArrival = stopTime.arrival_time !== "";
+    const hasDeparture = stopTime.departure_time !== "";
+    if (hasArrival && !isGtfsTime(stopTime.arrival_time)) {
+      errors.push("stop_times.txt row " + (index + 2) + " has an invalid arrival_time");
     }
+    if (hasDeparture && !isGtfsTime(stopTime.departure_time)) {
+      errors.push("stop_times.txt row " + (index + 2) + " has an invalid departure_time");
+    }
+    if (!hasArrival && !hasDeparture) {
+      errors.push("stop_times.txt row " + (index + 2) + " has neither arrival_time nor departure_time");
+    }
+
     const sequence = Number(stopTime.stop_sequence);
     if (!Number.isInteger(sequence) || sequence < 0) {
       errors.push("stop_times.txt row " + (index + 2) + " has an invalid stop_sequence");
+    } else {
+      const sequenceSet = stopSequencesByTrip.get(stopTime.trip_id) ?? new Set();
+      if (sequenceSet.has(sequence)) {
+        errors.push("stop_times.txt contains duplicate stop_sequence " + sequence + " for trip " + stopTime.trip_id);
+      }
+      sequenceSet.add(sequence);
+      stopSequencesByTrip.set(stopTime.trip_id, sequenceSet);
     }
-    const prior = stopSequenceByTrip.get(stopTime.trip_id);
-    if (prior !== undefined && sequence <= prior) {
-      errors.push("stop_times.txt stop_sequence is not strictly increasing for trip " + stopTime.trip_id);
-    }
-    stopSequenceByTrip.set(stopTime.trip_id, sequence);
     stopCountByTrip.set(stopTime.trip_id, (stopCountByTrip.get(stopTime.trip_id) ?? 0) + 1);
   }
   for (const [tripId, count] of stopCountByTrip.entries()) {
@@ -233,7 +245,7 @@ export async function validateGtfsDirectory(directory) {
 
   const shapeIds = new Set();
   if (shapes && shapes.length > 0) {
-    const lastSequenceByShape = new Map();
+    const shapeSequencesById = new Map();
     const pointCountByShape = new Map();
     for (const [index, point] of shapes.entries()) {
       if (!point.shape_id) errors.push("shapes.txt row " + (index + 2) + " has an empty shape_id");
@@ -247,11 +259,14 @@ export async function validateGtfsDirectory(directory) {
         errors.push("shapes.txt row " + (index + 2) + " has an invalid shape_pt_lon");
       }
       if (!Number.isInteger(sequence) || sequence < 0) errors.push("shapes.txt row " + (index + 2) + " has an invalid shape_pt_sequence");
-      const previous = lastSequenceByShape.get(point.shape_id);
-      if (previous !== undefined && sequence <= previous) {
-        errors.push("shapes.txt shape_pt_sequence is not strictly increasing for shape " + point.shape_id);
+      if (Number.isInteger(sequence) && sequence >= 0) {
+        const sequenceSet = shapeSequencesById.get(point.shape_id) ?? new Set();
+        if (sequenceSet.has(sequence)) {
+          errors.push("shapes.txt contains duplicate shape_pt_sequence " + sequence + " for shape " + point.shape_id);
+        }
+        sequenceSet.add(sequence);
+        shapeSequencesById.set(point.shape_id, sequenceSet);
       }
-      lastSequenceByShape.set(point.shape_id, sequence);
       pointCountByShape.set(point.shape_id, (pointCountByShape.get(point.shape_id) ?? 0) + 1);
       shapeIds.add(point.shape_id);
     }
@@ -264,8 +279,13 @@ export async function validateGtfsDirectory(directory) {
 
   let tripsWithShapes = 0;
   for (const [tripId, shapeId] of tripShapeIds.entries()) {
-    if (shapeIds.has(shapeId)) tripsWithShapes += 1;
-    else warnings.push("Trip " + tripId + " has no matching shape_id in shapes.txt");
+    if (!shapeId) {
+      warnings.push("Trip " + tripId + " has no shape_id");
+    } else if (shapeIds.has(shapeId)) {
+      tripsWithShapes += 1;
+    } else {
+      warnings.push("Trip " + tripId + " has no matching shape_id in shapes.txt");
+    }
   }
   const shapeCoverage = trips.length === 0 ? 0 : tripsWithShapes / trips.length;
   const hasCompleteMapCoverage = shapeCoverage === 1 && shapes !== null && shapes.length > 0;
