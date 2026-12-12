@@ -175,3 +175,44 @@ test("weekly calendars respect finite date ranges and weekday intersection", () 
     days: ["mon"], startDate: "2026-12-01", endDate: "2026-12-31"
   }, "08:30:00", "09:30:00"), true);
 });
+
+
+test('pattern timetable endpoint returns trips and ordered stop times for a requested service date', async () => {
+  const calls = [];
+  const database = {
+    query: async (sql, params = []) => {
+      calls.push({ sql, params });
+      return { rows: [{
+        tripId: 'trip-1',
+        serviceId: 'WEEKDAY',
+        startTime: '24:00:00',
+        endTime: '24:10:00',
+        stopTimes: [
+          { stopId: 's1', sequence: 0, departureTime: '24:00:00' },
+          { stopId: 's2', sequence: 1, arrivalTime: '24:10:00' }
+        ]
+      }] };
+    }
+  };
+  await withServer(createHandler({ database }), async (base) => {
+    const response = await fetch(`${base}/api/patterns/pattern-1/trips?date=2026-12-05`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.patternId, 'pattern-1');
+    assert.equal(body.serviceDate, '2026-12-05');
+    assert.equal(body.items[0].tripId, 'trip-1');
+    assert.equal(body.items[0].stopTimes.length, 2);
+    assert.match(calls[0].sql, /FROM service_trips/);
+    assert.match(calls[0].sql, /addedDates/);
+    assert.deepEqual(calls[0].params, ['pattern-1', '2026-12-05', 'sat']);
+  });
+});
+
+test('pattern timetable endpoint rejects missing and impossible service dates', async () => {
+  await withServer(createHandler({ database: { query: async () => ({ rows: [] }) } }), async (base) => {
+    const missing = await fetch(`${base}/api/patterns/p1/trips`);
+    assert.equal(missing.status, 400);
+    const invalid = await fetch(`${base}/api/patterns/p1/trips?date=2026-02-31`);
+    assert.equal(invalid.status, 400);
+  });
+});
