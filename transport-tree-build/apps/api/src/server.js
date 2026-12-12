@@ -232,6 +232,8 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
         WHERE r.id<>$1 ORDER BY r.short_name LIMIT 1000`, [routeId, maxDistance]);
 
         let candidates = result.rows;
+        const candidateLimitReached = result.rows.length >= 1000;
+        let scheduleLimitReached = false;
         if (serviceDate !== null) {
           const patternIds = [...new Set(candidates.flatMap((row) => [row.sourcePatternId, row.targetPatternId]))];
           const stopIds = [...new Set(candidates.flatMap((row) => [row.fromStopId, row.toStopId]))];
@@ -256,6 +258,7 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
             ORDER BY t.pattern_id,st.stop_id,t.start_time NULLS LAST,st.stop_sequence
             LIMIT 50000`, [patternIds, stopIds, serviceDate, weekday]);
 
+          scheduleLimitReached = scheduleResult.rows.length >= 50000;
           const eventsByPatternStop = new Map();
           for (const row of scheduleResult.rows) {
             const key = `${row.patternId}\u0000${row.stopId}`;
@@ -281,12 +284,12 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
               requiredTransferSeconds: duration,
               limit: 10
             });
-            if (!matching.matches.length) return null;
+            if (!matching.matches.length && !scheduleLimitReached) return null;
             return {
               ...row,
               timing: {
                 serviceDate,
-                status: scheduleResult.rows.length >= 50000 ? 'incomplete' : matching.status,
+                status: scheduleLimitReached ? 'incomplete' : matching.status,
                 transferType: row.transferType,
                 requiredTransferSeconds: timed ? null : duration,
                 matchCount: matching.totalMatches,
@@ -309,7 +312,11 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
             ...(row.timing ? { timing: row.timing } : {})
           }
         }));
-        return send(response, 200, { routeId, ...(serviceDate !== null ? { serviceDate } : {}), connections });
+        return send(response, 200, {
+          routeId,
+          ...(serviceDate !== null ? { serviceDate, incomplete: candidateLimitReached || scheduleLimitReached } : {}),
+          connections
+        });
       }
             if (request.method === 'POST' && url.pathname === '/api/admin/import') {
         if (!adminToken || request.headers.authorization !== `Bearer ${adminToken}`) return send(response, 401, { error: 'Недостаточно прав для импорта.' });
