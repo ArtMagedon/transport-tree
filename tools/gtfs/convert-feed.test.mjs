@@ -137,8 +137,9 @@ test("ambiguous GTFS rail route types require an explicit route mapping", async 
       "RAIL-1,1,Rail route,2"
     ].join("\n") + "\n",
     "trips.txt": [
-      "route_id,service_id,trip_id,shape_id",
-      "RAIL-1,WEEKDAY,T1,SH1"
+      "route_id,service_id,trip_id,shape_id,direction_id,trip_headsign",
+      "RAIL-1,WEEKDAY,T1,SH1,0,Terminal B",
+      "RAIL-1,WEEKDAY,T2,SH1,0,Terminal B"
     ].join("\n") + "\n"
   });
   await assert.rejects(
@@ -176,6 +177,11 @@ test("date-only service exceptions are retained without inventing weekly operati
     "trips.txt": [
       "route_id,service_id,trip_id,shape_id",
       "R1,DATE_ONLY,T1,SH1"
+    ].join("\n") + "\n",
+    "stop_times.txt": [
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
+      "T1,06:00:00,06:00:00,S1,1",
+      "T1,06:10:00,06:10:00,S2,2"
     ].join("\n") + "\n"
   });
   const converted = await convertGtfsDirectory(directory, {
