@@ -198,7 +198,7 @@ export function matchTripTransfers(arrivals, departures, options = {}) {
   for (const arrival of validArrivals) {
     for (const departure of validDepartures) {
       const scheduledGapSeconds = departure.seconds - arrival.seconds;
-      if (scheduledGapSeconds < 0) continue;
+      if (!timed && scheduledGapSeconds < 0) continue;
       if (!timed && requiredTransferSeconds !== null &&
           scheduledGapSeconds < requiredTransferSeconds) continue;
 
@@ -212,6 +212,7 @@ export function matchTripTransfers(arrivals, departures, options = {}) {
         slackSeconds: timed || requiredTransferSeconds === null
           ? null
           : scheduledGapSeconds - requiredTransferSeconds,
+        holdingRequiredSeconds: timed ? Math.max(0, -scheduledGapSeconds) : 0,
         exact: arrival.item.timepoint !== false && departure.item.timepoint !== false,
         conditionalAlighting: Number(arrival.item.dropOffType ?? 0) >= 2,
         conditionalBoarding: Number(departure.item.pickupType ?? 0) >= 2
