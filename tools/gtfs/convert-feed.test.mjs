@@ -288,3 +288,17 @@ test("preserves interpolated stop times, pickup/drop-off policy and timepoint fl
   assert.equal(converted.tripStopTimes[1].dropOffType, 2);
   assert.equal(converted.tripStopTimes[1].timepoint, false);
 });
+
+
+test("rejects a valid but non-Moscow agency timezone", async (t) => {
+  const directory = await makeFeed(t, {
+    "agency.txt": [
+      "agency_name,agency_url,agency_timezone",
+      "Moscow Transport,https://example.invalid,Europe/London"
+    ].join("\n") + "\n"
+  });
+  await assert.rejects(
+    convertGtfsDirectory(directory, { catalog: eligibleCatalog(), sourceId: "official-test-feed" }),
+    /agency_timezone=Europe\/Moscow/
+  );
+});
