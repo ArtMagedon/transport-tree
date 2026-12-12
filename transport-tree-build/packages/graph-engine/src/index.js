@@ -147,3 +147,96 @@ function hasCycle(graph) {
   };
   return graph.nodes.some((node) => visit(node.routeId));
 }
+
+
+function parseGtfsTimeSeconds(value) {
+  if (typeof value !== 'string') return null;
+  const match = /^(\\d{1,}):([0-5]\\d):([0-5]\\d)$/.exec(value);
+  if (!match) return null;
+  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+}
+
+/**
+ * Match exact arrival/departure events at a directional transfer.
+ *
+ * A null requiredTransferSeconds means that the feed does not provide enough
+ * information to certify a walking transfer. Such pairs are returned as
+ * candidates, but the result status remains "unknown".
+ */
+export function matchTripTransfers(arrivals, departures, options = {}) {
+  const {
+    requiredTransferSeconds = null,
+    timed = false,
+    limit = 20
+  } = options;
+
+  if (!Array.isArray(arrivals) || !Array.isArray(departures)) {
+    throw new TypeError('Для сопоставления пересадки требуются массивы прибытий и отправлений.');
+  }
+  if (requiredTransferSeconds !== null &&
+      (!Number.isInteger(requiredTransferSeconds) || requiredTransferSeconds < 0)) {
+    throw new TypeError('Минимальное время пересадки должно быть неотрицательным целым числом или null.');
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new TypeError('Лимит результатов должен быть целым числом от 1 до 100.');
+  }
+
+  const validArrivals = arrivals
+    .filter((item) => item && item.dropOffType !== 1)
+    .map((item) => ({ item, seconds: parseGtfsTimeSeconds(item.time ?? item.arrivalTime) }))
+    .filter((entry) => entry.seconds !== null);
+  const validDepartures = departures
+    .filter((item) => item && item.pickupType !== 1)
+    .map((item) => ({ item, seconds: parseGtfsTimeSeconds(item.time ?? item.departureTime) }))
+    .filter((entry) => entry.seconds !== null);
+
+  if (!validArrivals.length || !validDepartures.length) {
+    return { status: 'insufficient_schedule_data', matches: [], totalMatches: 0 };
+  }
+
+  const matches = [];
+  for (const arrival of validArrivals) {
+    for (const departure of validDepartures) {
+      const scheduledGapSeconds = departure.seconds - arrival.seconds;
+      if (scheduledGapSeconds < 0) continue;
+      if (!timed && requiredTransferSeconds !== null &&
+          scheduledGapSeconds < requiredTransferSeconds) continue;
+
+      matches.push({
+        arrivingTripId: arrival.item.tripId,
+        departingTripId: departure.item.tripId,
+        arrivalTime: arrival.item.time ?? arrival.item.arrivalTime,
+        departureTime: departure.item.time ?? departure.item.departureTime,
+        scheduledGapSeconds,
+        requiredTransferSeconds: timed ? null : requiredTransferSeconds,
+        slackSeconds: timed || requiredTransferSeconds === null
+          ? null
+          : scheduledGapSeconds - requiredTransferSeconds,
+        exact: arrival.item.timepoint !== false && departure.item.timepoint !== false,
+        conditionalAlighting: Number(arrival.item.dropOffType ?? 0) >= 2,
+        conditionalBoarding: Number(departure.item.pickupType ?? 0) >= 2
+      });
+    }
+  }
+
+  matches.sort((a, b) =>
+    a.arrivalTime.localeCompare(b.arrivalTime) ||
+    a.departureTime.localeCompare(b.departureTime) ||
+    String(a.arrivingTripId).localeCompare(String(b.arrivingTripId)) ||
+    String(a.departingTripId).localeCompare(String(b.departingTripId))
+  );
+
+  const exact = matches.every((item) => item.exact);
+  let status = 'no_feasible_departure';
+  if (matches.length) {
+    if (timed) status = exact ? 'timed' : 'estimated';
+    else if (requiredTransferSeconds === null) status = 'unknown';
+    else status = exact ? 'feasible' : 'estimated';
+  }
+
+  return {
+    status,
+    matches: matches.slice(0, limit),
+    totalMatches: matches.length
+  };
+}
