@@ -4,7 +4,7 @@
     "name": "Automated test fixture — not a transport dataset",
     "url": "https://example.gov/transport-tree-ci-fixture",
     "license": "CI-only fixture; not for production use",
-    "official": true,
+    "official": false,
     "updatedAt": "2026-12-12T00:00:00Z",
     "metadata": { "testFixture": true, "notes": "Synthetic records for automated database tests only. Never presented as Moscow transit data." }
   },
