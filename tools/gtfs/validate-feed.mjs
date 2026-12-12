@@ -275,6 +275,12 @@ export async function validateGtfsDirectory(directory) {
     if (hasDeparture && !isGtfsTime(stopTime.departure_time)) {
       errors.push("stop_times.txt row " + (index + 2) + " has an invalid departure_time");
     }
+    const timepoint = stopTime.timepoint === "" || stopTime.timepoint === undefined ? "1" : stopTime.timepoint;
+    if (timepoint !== "0" && timepoint !== "1") {
+      errors.push("stop_times.txt row " + (index + 2) + " has an invalid timepoint");
+    } else if (timepoint === "1" && (!hasArrival || !hasDeparture)) {
+      errors.push("stop_times.txt row " + (index + 2) + " requires both times for an exact timepoint");
+    }
 
     const sequence = Number(stopTime.stop_sequence);
     if (!Number.isInteger(sequence) || sequence < 0) {
@@ -297,8 +303,8 @@ export async function validateGtfsDirectory(directory) {
     if (rows.length > 0) {
       const first = rows[0];
       const last = rows.at(-1);
-      if (!first.arrival_time && !first.departure_time) errors.push("Trip " + tripId + " has no time at its first stop");
-      if (!last.arrival_time && !last.departure_time) errors.push("Trip " + tripId + " has no time at its last stop");
+      if (!first.arrival_time) errors.push("Trip " + tripId + " has no arrival_time at its first stop");
+      if (!last.arrival_time) errors.push("Trip " + tripId + " has no arrival_time at its last stop");
       for (const [index, row] of rows.entries()) {
         if (!row.arrival_time && !row.departure_time && (index === 0 || index === rows.length - 1)) {
           errors.push("Trip " + tripId + " has missing endpoint time");
