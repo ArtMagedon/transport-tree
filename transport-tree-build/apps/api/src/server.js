@@ -73,7 +73,7 @@ function createGeocoder(contact) {
   };
 }
 
-export function createHandler({ database = null, adminToken = '', webOrigin = '*', geocode = async () => [] } = {}) {
+export function createHandler({ database = null, adminToken = '', webOrigin = '*', geocode = async () => [], allowTestDatasets = false } = {}) {
   return async (request, response) => {
     const origin = request.headers.origin;
     response.setHeader('Access-Control-Allow-Origin', webOrigin === '*' ? '*' : (origin === webOrigin ? webOrigin : 'null'));
@@ -228,7 +228,7 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
         if (!adminToken || request.headers.authorization !== `Bearer ${adminToken}`) return send(response, 401, { error: 'Недостаточно прав для импорта.' });
         if (!database) return send(response, 503, { error: 'База данных не подключена.' });
         const body = await readJson(request, 30 * 1024 * 1024);
-        return send(response, 200, await importDataset(database, body));
+        return send(response, 200, await importDataset(database, body, { allowTestDatasets }));
       }
       return send(response, 404, { error: 'Маршрут API не найден.' });
     } catch (error) {
@@ -374,7 +374,7 @@ async function readJson(request, maxBytes) {
 if (process.env.NODE_ENV !== 'test') {
   const port = Number(process.env.PORT ?? 3001);
   const database = await createDatabase(process.env.DATABASE_URL);
-  const handler = createHandler({ database, adminToken: process.env.ADMIN_TOKEN ?? '', webOrigin: process.env.WEB_ORIGIN ?? '*', geocode: createGeocoder(process.env.GEOCODER_CONTACT ?? '') });
+  const handler = createHandler({ database, adminToken: process.env.ADMIN_TOKEN ?? '', webOrigin: process.env.WEB_ORIGIN ?? '*', geocode: createGeocoder(process.env.GEOCODER_CONTACT ?? ''), allowTestDatasets: process.env.ALLOW_TEST_DATASETS === 'true' });
   const server = http.createServer(handler);
   server.listen(port, '0.0.0.0', () => console.log(`Transport Tree API listening on ${port}`));
 
