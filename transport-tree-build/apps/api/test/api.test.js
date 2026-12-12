@@ -138,3 +138,40 @@ test('admin import endpoint accepts a valid dataset only with the bearer token',
     assert.ok(calls.includes('COMMIT'));
   });
 });
+
+
+test("schedule overlap accepts GTFS hours beyond midnight and compares seconds", () => {
+  assert.equal(schedulesOverlap({}, "24:00:00", "25:30:00", {}, "25:00:00", "26:00:00"), true);
+  assert.equal(schedulesOverlap({}, "24:00:00", "25:30:00", {}, "26:00:00", "27:00:00"), false);
+  assert.equal(schedulesOverlap({}, "100:00:00", "101:00:00", {}, "100:30:00", "102:00:00"), true);
+});
+
+test("date-specific GTFS calendars overlap only on active dates", () => {
+  const saturday = {
+    days: [],
+    startDate: "2026-12-05",
+    endDate: "2026-12-05",
+    addedDates: ["2026-12-05"],
+    removedDates: []
+  };
+  const weekday = {
+    days: ["sat"],
+    startDate: "2026-12-01",
+    endDate: "2026-12-31",
+    addedDates: [],
+    removedDates: ["2026-12-05"]
+  };
+  assert.equal(schedulesOverlap(saturday, "08:00:00", "09:00:00", weekday, "08:30:00", "09:30:00"), false);
+  assert.equal(schedulesOverlap(saturday, "08:00:00", "09:00:00", {
+    ...weekday, removedDates: []
+  }, "08:30:00", "09:30:00"), true);
+});
+
+test("weekly calendars respect finite date ranges and weekday intersection", () => {
+  const mondayOnly = { days: ["mon"], startDate: "2026-12-01", endDate: "2026-12-31" };
+  const tuesdayOnly = { days: ["tue"], startDate: "2026-12-01", endDate: "2026-12-31" };
+  assert.equal(schedulesOverlap(mondayOnly, "08:00:00", "09:00:00", tuesdayOnly, "08:00:00", "09:00:00"), false);
+  assert.equal(schedulesOverlap(mondayOnly, "08:00:00", "09:00:00", {
+    days: ["mon"], startDate: "2026-12-01", endDate: "2026-12-31"
+  }, "08:30:00", "09:30:00"), true);
+});
