@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const OFFICIAL_HOST = /^(?:[a-z0-9-]+\\.)*mos\\.ru$/i;
-const DATE_RE = /^\\d{4}-\\d{2}-\\d{2}$/;
+const OFFICIAL_HOST = /^(?:[a-z0-9-]+\.)*mos\.ru$/i;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_AUTHORITIES = new Set(["official", "third_party"]);
 const VALID_IMPORT_STATUSES = new Set(["eligible", "blocked", "reference_only"]);
 const VALID_LICENCE_STATUSES = new Set(["verified", "not_stated", "unverified"]);

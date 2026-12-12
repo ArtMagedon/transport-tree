@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { validateCatalog } from "./validate-catalog.mjs";
 
 const catalogPath = new URL("../../data-sources/catalog.json", import.meta.url);
