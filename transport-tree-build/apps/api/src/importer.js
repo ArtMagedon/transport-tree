@@ -14,6 +14,13 @@ export function validateDataset(dataset) {
     if (typeof dataset.source.license !== 'string' || !dataset.source.license.trim()) errors.push('Не указаны условия лицензии/использования source.license.');
     if (!dataset.source.updatedAt && !dataset.source.metadata?.checkedAt) errors.push('Не указана дата актуальности source.updatedAt или metadata.checkedAt.');
   }
+  for (const field of ['trips', 'tripStopTimes']) {
+    if (dataset[field] !== undefined && !Array.isArray(dataset[field])) {
+      errors.push(`Поле ${field} должно быть массивом, если оно указано.`);
+    }
+  }
+  const trips = Array.isArray(dataset.trips) ? dataset.trips : [];
+  const tripStopTimes = Array.isArray(dataset.tripStopTimes) ? dataset.tripStopTimes : [];
   const collectionFields = ['modes', 'routes', 'stops', 'patterns', 'routeStops', 'transfers'];
   for (const field of collectionFields) {
     if (!Array.isArray(dataset[field])) errors.push(`Поле ${field} должно быть массивом.`);
@@ -67,6 +74,65 @@ export function validateDataset(dataset) {
       routeStopKeys.add(key);
     }
   }
+  if (trips.length > 0 && tripStopTimes.length === 0) {
+    errors.push('Для наборов с рейсами требуется сохранить tripStopTimes.');
+  }
+  const tripIds = new Set();
+  for (const trip of trips) {
+    if (!trip?.id || !trip.externalId || !trip.serviceId || !patternIds.has(trip.patternId)) {
+      errors.push(`Рейс ${trip?.id ?? '(без id)'} должен ссылаться на существующий pattern и иметь externalId/serviceId.`);
+      continue;
+    }
+    if (tripIds.has(trip.id)) errors.push(`Дублируется рейс ${trip.id}.`);
+    tripIds.add(trip.id);
+    for (const [field, label] of [['wheelchairAccessible', 'wheelchairAccessible'], ['bikesAllowed', 'bikesAllowed']]) {
+      if (trip[field] !== undefined && (!Number.isInteger(trip[field]) || trip[field] < 0 || trip[field] > 2)) {
+        errors.push(`Рейс ${trip.id}: поле ${label} должно быть целым числом 0, 1 или 2.`);
+      }
+    }
+    for (const [field, label] of [['startTimeSeconds', 'startTimeSeconds'], ['endTimeSeconds', 'endTimeSeconds']]) {
+      if (trip[field] !== undefined && trip[field] !== null && (!Number.isInteger(trip[field]) || trip[field] < 0)) {
+        errors.push(`Рейс ${trip.id}: поле ${label} должно быть неотрицательным целым числом.`);
+      }
+    }
+  }
+
+  const tripStopKeys = new Set();
+  const tripStopCounts = new Map();
+  const gtfsTimePattern = /^\\d{1,}:[0-5]\\d:[0-5]\\d$/;
+  for (const item of tripStopTimes) {
+    if (!tripIds.has(item?.tripId) || !stopIds.has(item?.stopId) || !Number.isInteger(item?.sequence) || item.sequence < 0) {
+      errors.push('Запись tripStopTimes содержит неизвестный tripId/stopId или некорректный sequence.');
+      continue;
+    }
+    const key = `${item.tripId}:${item.sequence}`;
+    if (tripStopKeys.has(key)) errors.push(`Дублируется позиция ${key} в tripStopTimes.`);
+    tripStopKeys.add(key);
+    tripStopCounts.set(item.tripId, (tripStopCounts.get(item.tripId) ?? 0) + 1);
+    for (const field of ['arrivalTime', 'departureTime']) {
+      if (item[field] !== undefined && item[field] !== null && item[field] !== '' && !gtfsTimePattern.test(item[field])) {
+        errors.push(`Запись ${key}: некорректное время ${field}.`);
+      }
+    }
+    for (const field of ['pickupType', 'dropOffType']) {
+      if (item[field] !== undefined && (!Number.isInteger(item[field]) || item[field] < 0 || item[field] > 3)) {
+        errors.push(`Запись ${key}: ${field} должно быть целым числом 0–3.`);
+      }
+    }
+    if (item.timepoint !== undefined && typeof item.timepoint !== 'boolean') {
+      errors.push(`Запись ${key}: timepoint должно быть логическим значением.`);
+    }
+    if (item.shapeDistTraveled !== undefined && item.shapeDistTraveled !== null &&
+        (!Number.isFinite(item.shapeDistTraveled) || item.shapeDistTraveled < 0)) {
+      errors.push(`Запись ${key}: shapeDistTraveled должно быть неотрицательным числом.`);
+    }
+  }
+  for (const trip of trips) {
+    if ((tripStopCounts.get(trip.id) ?? 0) < 2) {
+      errors.push(`Рейс ${trip.id} должен содержать не менее двух остановок в tripStopTimes.`);
+    }
+  }
+
   const transferIds = new Set();
   for (const transfer of dataset.transfers) {
     if (!transfer?.id || !stopIds.has(transfer.fromStopId) || !stopIds.has(transfer.toStopId) || transfer.fromStopId === transfer.toStopId || !Number.isFinite(transfer.distanceM) || transfer.distanceM < 0) {
@@ -94,7 +160,7 @@ export async function importDataset(database, dataset) {
     throw error;
   }
   const client = await database.connect();
-  const counts = { modes: dataset.modes.length, routes: dataset.routes.length, stops: dataset.stops.length, patterns: dataset.patterns.length, routeStops: dataset.routeStops.length, transfers: dataset.transfers.length };
+  const counts = { modes: dataset.modes.length, routes: dataset.routes.length, stops: dataset.stops.length, patterns: dataset.patterns.length, routeStops: dataset.routeStops.length, trips: trips.length, tripStopTimes: tripStopTimes.length, transfers: dataset.transfers.length };
   try {
     await client.query('BEGIN');
     await client.query(
@@ -137,6 +203,40 @@ export async function importDataset(database, dataset) {
       FROM jsonb_to_recordset($1::jsonb) AS x("patternId" text,"stopId" text,sequence integer,"arrivalTime" text,"departureTime" text)
       ON CONFLICT(pattern_id,stop_sequence) DO UPDATE SET stop_id=EXCLUDED.stop_id,
       arrival_time=EXCLUDED.arrival_time,departure_time=EXCLUDED.departure_time`, [JSON.stringify(dataset.routeStops)]);
+    if (trips.length) await client.query(`INSERT INTO route_trips(
+      id,source_id,pattern_id,external_id,service_id,trip_headsign,trip_short_name,direction_id,block_id,
+      wheelchair_accessible,bikes_allowed,start_time,end_time,start_time_seconds,end_time_seconds,metadata
+    )
+    SELECT x.id,$2,x."patternId",x."externalId",x."serviceId",x.headsign,x."shortName",x."directionId",x."blockId",
+      COALESCE(x."wheelchairAccessible",0),COALESCE(x."bikesAllowed",0),x."startTime",x."endTime",
+      x."startTimeSeconds",x."endTimeSeconds",COALESCE(x.metadata,'{}'::jsonb)
+    FROM jsonb_to_recordset($1::jsonb) AS x(
+      id text,"patternId" text,"externalId" text,"serviceId" text,headsign text,"shortName" text,
+      "directionId" text,"blockId" text,"wheelchairAccessible" smallint,"bikesAllowed" smallint,
+      "startTime" text,"endTime" text,"startTimeSeconds" integer,"endTimeSeconds" integer,metadata jsonb
+    )
+    ON CONFLICT(id) DO UPDATE SET pattern_id=EXCLUDED.pattern_id,external_id=EXCLUDED.external_id,
+      service_id=EXCLUDED.service_id,trip_headsign=EXCLUDED.trip_headsign,trip_short_name=EXCLUDED.trip_short_name,
+      direction_id=EXCLUDED.direction_id,block_id=EXCLUDED.block_id,wheelchair_accessible=EXCLUDED.wheelchair_accessible,
+      bikes_allowed=EXCLUDED.bikes_allowed,start_time=EXCLUDED.start_time,end_time=EXCLUDED.end_time,
+      start_time_seconds=EXCLUDED.start_time_seconds,end_time_seconds=EXCLUDED.end_time_seconds,metadata=EXCLUDED.metadata`,
+    [JSON.stringify(trips), dataset.source.id]);
+    if (tripStopTimes.length) await client.query(`INSERT INTO trip_stop_times(
+      trip_id,stop_sequence,stop_id,arrival_time,departure_time,pickup_type,drop_off_type,stop_headsign,shape_dist_traveled,timepoint,metadata
+    )
+    SELECT x."tripId",x.sequence,x."stopId",x."arrivalTime",x."departureTime",COALESCE(x."pickupType",0),
+      COALESCE(x."dropOffType",0),x."stopHeadsign",x."shapeDistTraveled",COALESCE(x.timepoint,true),
+      COALESCE(x.metadata,'{}'::jsonb)
+    FROM jsonb_to_recordset($1::jsonb) AS x(
+      "tripId" text,sequence integer,"stopId" text,"arrivalTime" text,"departureTime" text,
+      "pickupType" smallint,"dropOffType" smallint,"stopHeadsign" text,"shapeDistTraveled" double precision,
+      timepoint boolean,metadata jsonb
+    )
+    ON CONFLICT(trip_id,stop_sequence) DO UPDATE SET stop_id=EXCLUDED.stop_id,
+      arrival_time=EXCLUDED.arrival_time,departure_time=EXCLUDED.departure_time,pickup_type=EXCLUDED.pickup_type,
+      drop_off_type=EXCLUDED.drop_off_type,stop_headsign=EXCLUDED.stop_headsign,
+      shape_dist_traveled=EXCLUDED.shape_dist_traveled,timepoint=EXCLUDED.timepoint,metadata=EXCLUDED.metadata`,
+    [JSON.stringify(tripStopTimes)]);
     if (dataset.transfers.length) await client.query(`INSERT INTO transfers(id,source_id,from_stop_id,to_stop_id,transfer_type,distance_m,duration_s,metadata)
       SELECT x.id,$2,x."fromStopId",x."toStopId",COALESCE(x.type,'walking'),x."distanceM",x."durationSeconds",COALESCE(x.metadata,'{}'::jsonb)
       FROM jsonb_to_recordset($1::jsonb) AS x(id text,"fromStopId" text,"toStopId" text,type text,"distanceM" numeric,"durationSeconds" integer,metadata jsonb)
