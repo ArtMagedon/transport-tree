@@ -79,12 +79,23 @@ export function validateDataset(dataset, { allowTestDatasets = false } = {}) {
   }
   const trips = dataset.trips ?? [];
   const tripStopTimes = dataset.tripStopTimes ?? [];
+  const patternById = new Map(dataset.patterns.map((pattern) => [pattern.id, pattern]));
+  const routeStopsByPattern = new Map();
+  for (const routeStop of dataset.routeStops) {
+    const rows = routeStopsByPattern.get(routeStop.patternId) ?? [];
+    rows.push(routeStop);
+    routeStopsByPattern.set(routeStop.patternId, rows);
+  }
+  for (const rows of routeStopsByPattern.values()) rows.sort((a, b) => a.sequence - b.sequence);
   const tripIds = new Set();
   for (const trip of trips) {
     if (!trip?.id || !routeIds.has(trip.routeId) || !patternIds.has(trip.patternId) ||
         typeof trip.serviceId !== 'string' || !trip.serviceId.trim()) {
       errors.push(`Рейс ${trip?.id ?? '(без id)'} ссылается на отсутствующий маршрут/вариант или не имеет serviceId.`);
       continue;
+    }
+    if (patternById.get(trip.patternId)?.routeId !== trip.routeId) {
+      errors.push(`Рейс ${trip.id} ссылается на вариант движения другого маршрута.`);
     }
     if (tripIds.has(trip.id)) errors.push(`Дублируется рейс ${trip.id}.`);
     else tripIds.add(trip.id);
@@ -135,6 +146,12 @@ export function validateDataset(dataset, { allowTestDatasets = false } = {}) {
     const last = rows.at(-1);
     if (!first.arrivalTime && !first.departureTime) errors.push(`У рейса ${trip.id} отсутствует время первой остановки.`);
     if (!last.arrivalTime && !last.departureTime) errors.push(`У рейса ${trip.id} отсутствует время последней остановки.`);
+    const expectedStops = (routeStopsByPattern.get(trip.patternId) ?? []).map((item) => item.stopId);
+    const actualStops = rows.map((item) => item.stopId);
+    if (expectedStops.length && (expectedStops.length !== actualStops.length ||
+        expectedStops.some((stopId, index) => stopId !== actualStops[index]))) {
+      errors.push(`Последовательность остановок рейса ${trip.id} не совпадает с его pattern.`);
+    }
   }
 
   const transferIds = new Set();
