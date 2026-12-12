@@ -1,0 +1,39 @@
+name: Materialize source tree
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "transport-tree-build/**"
+
+permissions:
+  contents: write
+
+jobs:
+  materialize:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download repository snapshot
+        env:
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --silent --show-error \\
+            -H "Accept: application/vnd.github+json" \\
+            -H "Authorization: Bearer ${GH_TOKEN}" \\
+            "https://api.github.com/repos/${GH_REPOSITORY}/tarball/${GH_SHA}" \\
+            --output repository.tar.gz
+          tar -xzf repository.tar.gz --strip-components=1
+      - name: Restore project source
+        run: sh restore-source.sh
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish source files to Git
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/materialize-source.mjs

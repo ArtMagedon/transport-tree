@@ -42,7 +42,7 @@ Git, Docker Engine, Docker Compose V2 (команда docker compose) и дос�
 
 ### 1. Склонируйте репозиторий и восстановите исходники
 
-Исходный монорепозиторий хранится в архиве, разбитом на части. Скрипт restore-source.sh собирает архив, проверяет целостность и распаковывает его в каталог transport-tree-build/.
+Исходный монорепозиторий находится в каталоге transport-tree-build/ и доступен в Git как обычные файлы. Скрипт restore-source.sh синхронизирует README и журнал разработки; разделённый архив в source-bundle/ остаётся резервной копией и используется только для восстановления каталога, если в рабочей копии отсутствует package.json.
 
 ~~~bash
 git clone https://github.com/ArtMagedon/transport-tree.git
@@ -230,21 +230,21 @@ npm run build
 transport-tree/
 ├── README.md                 # Документация и инструкции запуска
 ├── DEVELOPMENT_LOG.md        # Журнал этапов, дефектов и проверок
-├── restore-source.sh         # Сборка архива и восстановление исходников
+├── restore-source.sh         # Синхронизация документации и резервное восстановление
 ├── data-sources/catalog.json # Реестр происхождения и пригодности источников
 ├── docs/data-sources.md      # Проверка официальных транспортных источников
 ├── tools/data-sources/       # Валидатор происхождения источников
 ├── tools/gtfs/               # Структурный preflight-проверяющий GTFS
-└── source-bundle/            # Части архива исходного монорепозитория
-
-transport-tree-build/         # Создаётся restore-source.sh
-├── apps/api/                 # API, импортёр, миграции и тесты
-├── apps/web/                 # React-интерфейс и карта
-├── packages/graph-engine/   # Ядро графа и unit-тесты
-├── docs/                     # Формат транспортного набора
-├── examples/                 # Шаблон набора данных
-├── docker-compose.yml        # PostgreSQL/PostGIS, API и web
-└── package.json              # npm workspaces и команды проекта
+├── tools/materialize-source.mjs # Публикация восстановленного дерева в Git
+├── source-bundle/            # Резервные части архива исходного монорепозитория
+└── transport-tree-build/     # Исходный монорепозиторий, доступный в Git
+    ├── apps/api/             # API, импортёр, миграции и тесты
+    ├── apps/web/             # React-интерфейс и карта
+    ├── packages/graph-engine/ # Ядро графа и unit-тесты
+    ├── docs/                 # Формат транспортного набора
+    ├── examples/             # Шаблон набора данных
+    ├── docker-compose.yml    # PostgreSQL/PostGIS, API и web
+    └── package.json          # npm workspaces и команды проекта
 ~~~
 
 ## Журнал разработки
