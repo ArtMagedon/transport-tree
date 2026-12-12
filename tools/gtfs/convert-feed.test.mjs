@@ -25,11 +25,11 @@ const FEED = {
     "R1,WEEKDAY,T2,SH1,0,Terminal B"
   ].join("\n") + "\n",
   "stop_times.txt": [
-    "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
-    "T1,06:00:00,06:00:00,S1,1",
-    "T1,06:10:00,06:10:00,S2,2",
-    "T2,24:00:00,24:00:00,S1,1",
-    "T2,24:10:00,24:10:00,S2,2"
+    "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type,shape_dist_traveled,timepoint,stop_headsign",
+    "T1,06:00:00,06:00:00,S1,1,0,0,0.0,1,Boarding Stop",
+    "T1,06:10:00,06:10:00,S2,2,1,2,123.4,0,Alighting Stop",
+    "T2,24:00:00,24:00:00,S1,1,,,,,",
+    "T2,24:10:00,24:10:00,S2,2,,,,,"
   ].join("\n") + "\n",
   "calendar.txt": [
     "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date",
@@ -102,6 +102,20 @@ test("converts grouped trips to stable normalized route, pattern and stop record
   assert.equal(first.patterns[0].serviceStart, "06:00:00");
   assert.equal(first.patterns[0].serviceEnd, "24:10:00");
   assert.deepEqual(first.routeStops.map((item) => item.sequence), [0, 1]);
+  assert.equal(first.trips.length, 2);
+  assert.equal(first.tripStopTimes.length, 4);
+  assert.equal(first.trips[0].externalId, "T1");
+  assert.equal(first.trips[0].startTime, "06:00:00");
+  assert.equal(first.trips[0].startTimeSeconds, 21600);
+  assert.equal(first.trips[1].startTimeSeconds, 86400);
+  assert.equal(first.trips[0].id, second.trips[0].id);
+  const timedStop = first.tripStopTimes.find((item) => item.tripId === first.trips[0].id && item.sequence === 2);
+  assert.equal(timedStop.arrivalTime, "06:10:00");
+  assert.equal(timedStop.pickupType, 1);
+  assert.equal(timedStop.dropOffType, 2);
+  assert.equal(timedStop.shapeDistTraveled, 123.4);
+  assert.equal(timedStop.timepoint, false);
+  assert.equal(timedStop.stopHeadsign, "Alighting Stop");
   assert.equal(first.patterns[0].geometry.coordinates.length, 2);
   assert.equal(first.routes[0].officialColor, "#FF0000");
   assert.equal(first.routes[0].modeId, "bus");
