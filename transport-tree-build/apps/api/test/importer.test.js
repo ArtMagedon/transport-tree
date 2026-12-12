@@ -68,14 +68,17 @@ test('imports arrays with batched SQL statements in one transaction', async () =
 
 test('rejects invalid trip references, duplicate trip stop sequences and malformed GTFS times', () => {
   const dataset = validDataset();
-  dataset.trips = [{ id: 't1', patternId: 'missing-pattern', externalId: 'T1', serviceId: 'weekday' }];
+  dataset.trips = [
+    { id: 't1', patternId: 'missing-pattern', externalId: 'T1', serviceId: 'weekday' },
+    { id: 't2', patternId: 'p1', externalId: 'T2', serviceId: 'weekday' }
+  ];
   dataset.tripStopTimes = [
-    { tripId: 't1', stopId: 's1', sequence: 1, arrivalTime: 'not-a-time' },
-    { tripId: 't1', stopId: 's1', sequence: 1, departureTime: '06:00:00' }
+    { tripId: 't2', stopId: 's1', sequence: 1, arrivalTime: 'not-a-time' },
+    { tripId: 't2', stopId: 's1', sequence: 1, departureTime: '06:00:00' }
   ];
   const result = validateDataset(dataset);
   assert.equal(result.valid, false);
-  assert.ok(result.errors.some((error) => error.includes('неизвестный pattern')));
+  assert.ok(result.errors.some((error) => error.includes('ссылаться на существующий pattern')));
   assert.ok(result.errors.some((error) => error.includes('некорректное время')));
   assert.ok(result.errors.some((error) => error.includes('Дублируется позиция')));
 });
