@@ -30,9 +30,12 @@ function timingSummary(timing) {
   const first = timing.matches?.[0];
   const pair = first ? `${first.arrivalTime} → ${first.departureTime}` : '';
   const count = timing.matchCount ?? timing.matches?.length ?? 0;
-  if (timing.status === 'feasible') return `Минимальная пересадка соблюдается; ${count} пар рейсов (${pair}).`;
-  if (timing.status === 'timed') return `GTFS указывает гарантированную временную пересадку; ${count} пар рейсов (${pair}).`;
-  if (timing.status === 'estimated') return `Предварительное совпадение: используются приблизительные времена (${count} пар; ${pair}).`;
+  const conditions = first && (first.conditionalAlighting || first.conditionalBoarding)
+    ? ' Требуется предварительная договорённость для посадки или высадки.'
+    : '';
+  if (timing.status === 'feasible') return `Минимальная пересадка соблюдается; ${count} пар рейсов (${pair}).${conditions}`;
+  if (timing.status === 'timed') return `GTFS указывает гарантированное ожидание; ${count} пар рейсов (${pair}).${first?.holdingRequiredSeconds ? ` Возможная задержка по расписанию: ${first.holdingRequiredSeconds} с.` : ''}${conditions}`;
+  if (timing.status === 'estimated') return `Предварительное совпадение: используются приблизительные времена (${count} пар; ${pair}).${conditions}`;
   if (timing.status === 'incomplete') return 'Проверка неполная: достигнут лимит записей расписания.';
   return `Время пешего перехода не подтверждено; расписное совпадение ${count} пар (${pair}).`;
 }
@@ -422,7 +425,7 @@ export default function App() {
         </section>
         <section className="setting-section">
           <h3>Пересадки</h3>
-          <label className="service-date"><span>Дата поездки</span><input type="date" value={settings.serviceDate} onChange={(event) => changeSettings({ serviceDate: event.target.value })} /></label>
+          <label className="service-date"><span>Дата поездки</span><input type="date" value={settings.serviceDate} onChange={(event) => { if (isValidServiceDate(event.target.value)) changeSettings({ serviceDate: event.target.value }); }} /></label>
           <div className="setting-value">Максимальная дистанция перехода <strong>{settings.maxWalk} м</strong></div>
           <input type="range" min="0" max="1000" step="10" value={settings.maxWalk} onChange={(event) => changeSettings({ maxWalk: Number(event.target.value) })} />
           <div className="range-labels"><span>0 м</span><span>1000 м</span></div>
