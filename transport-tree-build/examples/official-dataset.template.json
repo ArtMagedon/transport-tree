@@ -1,0 +1,17 @@
+{
+  "source": {
+    "id": "replace-with-stable-source-id",
+    "name": "Replace with official dataset title",
+    "url": "https://replace-with-primary-official-source",
+    "license": "Replace with license / terms",
+    "official": false,
+    "updatedAt": null,
+    "metadata": { "checkedAt": "2026-12-12", "notes": "Template only: contains no transport records. Set official=true only after verifying the primary official publisher." }
+  },
+  "modes": [],
+  "routes": [],
+  "stops": [],
+  "patterns": [],
+  "routeStops": [],
+  "transfers": []
+}

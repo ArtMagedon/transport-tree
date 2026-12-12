@@ -1,0 +1,34 @@
+{
+  "source": {
+    "id": "ci-fixture",
+    "name": "Automated test fixture — not a transport dataset",
+    "url": "https://example.gov/transport-tree-ci-fixture",
+    "license": "CI-only fixture; not for production use",
+    "official": true,
+    "updatedAt": "2026-12-12T00:00:00Z",
+    "metadata": { "testFixture": true, "notes": "Synthetic records for automated database tests only. Never presented as Moscow transit data." }
+  },
+  "modes": [
+    { "id": "bus", "name": "Автобус / электробус", "color": "#1d9a64" }
+  ],
+  "routes": [
+    { "id": "CI-R1", "shortName": "CI-1", "longName": "CI test route one", "modeId": "bus" },
+    { "id": "CI-R2", "shortName": "CI-2", "longName": "CI test route two", "modeId": "bus" }
+  ],
+  "stops": [
+    { "id": "CI-S1", "name": "CI stop one", "lon": 37.6173, "lat": 55.7558 },
+    { "id": "CI-S2", "name": "CI transfer stop", "lon": 37.6180, "lat": 55.7560 },
+    { "id": "CI-S3", "name": "CI stop three", "lon": 37.6190, "lat": 55.7570 }
+  ],
+  "patterns": [
+    { "id": "CI-P1", "routeId": "CI-R1", "direction": "test direction 1", "geometry": { "type": "LineString", "coordinates": [[37.6173, 55.7558], [37.6180, 55.7560]] }, "serviceCalendar": { "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, "serviceStart": "05:00", "serviceEnd": "23:00" },
+    { "id": "CI-P2", "routeId": "CI-R2", "direction": "test direction 2", "geometry": { "type": "LineString", "coordinates": [[37.6180, 55.7560], [37.6190, 55.7570]] }, "serviceCalendar": { "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, "serviceStart": "05:00", "serviceEnd": "23:00" }
+  ],
+  "routeStops": [
+    { "patternId": "CI-P1", "stopId": "CI-S1", "sequence": 1 },
+    { "patternId": "CI-P1", "stopId": "CI-S2", "sequence": 2 },
+    { "patternId": "CI-P2", "stopId": "CI-S2", "sequence": 1 },
+    { "patternId": "CI-P2", "stopId": "CI-S3", "sequence": 2 }
+  ],
+  "transfers": []
+}

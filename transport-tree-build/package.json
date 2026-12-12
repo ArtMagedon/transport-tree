@@ -1,0 +1,22 @@
+{
+  "name": "transport-tree",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/api",
+    "apps/web",
+    "packages/graph-engine"
+  ],
+  "scripts": {
+    "test": "npm run test --workspace @transport-tree/graph-engine && npm run test --workspace @transport-tree/api",
+    "check": "npm run check --workspace @transport-tree/graph-engine && npm run check --workspace @transport-tree/api",
+    "dev": "npm run dev --workspace @transport-tree/api",
+    "dev:web": "npm run dev --workspace @transport-tree/web",
+    "start": "npm run start --workspace @transport-tree/api",
+    "build": "npm run build --workspace @transport-tree/web"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

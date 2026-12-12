@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+process.env.NODE_ENV = 'test';
+const { createHandler, schedulesOverlap } = await import('../src/server.js');
+
+async function withServer(handler, callback) {
+  const server = createServer(handler);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  try { await callback(`http://127.0.0.1:${address.port}`); }
+  finally { await new Promise((resolve) => server.close(resolve)); }
+}
+
+test('health endpoint reports database as not configured', async () => {
+  await withServer(createHandler(), async (base) => {
+    const response = await fetch(`${base}/api/health`);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).database, 'not-configured');
+  });
+});
+
+test('transport modes are available without a database as UI taxonomy', async () => {
+  await withServer(createHandler(), async (base) => {
+    const response = await fetch(`${base}/api/transport-modes`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.ok(body.items.some((mode) => mode.id === 'tram'));
+  });
+});
+
+test('nearby endpoint rejects invalid coordinates before touching the database', async () => {
+  await withServer(createHandler({ database: {} }), async (base) => {
+    const response = await fetch(`${base}/api/stops/nearby?lon=999&lat=55.7&radius=150`);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /корректные lon\/lat/);
+  });
+});
+
+test('admin import requires a configured token', async () => {
+  await withServer(createHandler({ database: {} }), async (base) => {
+    const response = await fetch(`${base}/api/admin/import`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(response.status, 401);
+  });
+});
+
+test('unknown API paths return JSON 404', async () => {
+  await withServer(createHandler(), async (base) => {
+    const response = await fetch(`${base}/api/nope`);
+    assert.equal(response.status, 404);
+    assert.ok((await response.json()).error);
+  });
+});
+
+test('walking-transfer endpoint accepts reverse-oriented transfer rows', async () => {
+  const statements = [];
+  const database = { query: async (sql) => {
+    statements.push(sql);
+    if (sql.includes('WITH source_stops')) return { rows: [] };
+    return { rows: [] };
+  } };
+  await withServer(createHandler({ database }), async (base) => {
+    const response = await fetch(`${base}/api/routes/R1/connections?maxDistance=250`);
+    assert.equal(response.status, 200);
+    assert.ok(statements.some((sql) => sql.includes('SELECT t.to_stop_id AS from_stop_id')));
+  });
+});
+
+test('service windows exclude day-incompatible routes and allow time overlap', () => {
+  assert.equal(schedulesOverlap({ days: ['mon'] }, '05:00', '23:00', { days: ['sun'] }, '21:00', '02:00'), false);
+  assert.equal(schedulesOverlap({ days: ['mon'] }, '05:00', '23:00', { days: ['mon'] }, '07:00', '22:00'), true);
+  assert.equal(schedulesOverlap({ days: ['mon'] }, '05:00', '10:00', { days: ['mon'] }, '18:00', '23:00'), false);
+  assert.equal(schedulesOverlap({}, '22:00', '02:00', {}, '23:00', '01:00'), true);
+  assert.equal(schedulesOverlap({ days: ['mon'] }, '22:00', '25:00', { days: ['tue'] }, '00:30', '02:00'), true);
+  assert.equal(schedulesOverlap({ days: ['mon'] }, '22:00', '25:00', { days: ['tue'] }, '05:00', '07:00'), false);
+});
+
+test('nearby endpoint returns geospatial stops and nearest route distance', async () => {
+  const statements = [];
+  const database = { query: async (sql) => {
+    statements.push(sql);
+    if (!sql.includes('MIN(ST_Distance')) return { rows: [{ id: 'S1', name: 'Остановка', lat: 55.7, lon: 37.6, distance_m: '42.0' }] };
+    return { rows: [{ id: 'R1', shortName: '1', longName: 'Маршрут 1', modeId: 'bus', color: '#1d9a64', nearestDistanceM: '42.0' }] };
+  } };
+  await withServer(createHandler({ database }), async (base) => {
+    const response = await fetch(`${base}/api/stops/nearby?lon=37.6&lat=55.7&radius=150`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.radius, 150);
+    assert.equal(body.stops[0].id, 'S1');
+    assert.equal(body.routes[0].nearestDistanceM, '42.0');
+    assert.ok(statements.some((sql) => sql.includes('MIN(ST_Distance') && sql.includes('nearestDistanceM')), 'route query must calculate each route nearest stop distance');
+  });
+});
+
+test('map endpoint returns a GeoJSON FeatureCollection and validates bbox', async () => {
+  const database = { query: async (sql) => ({ rows: [{ routeId: 'R1', shortName: '1', modeId: 'bus', color: '#1d9a64', patternId: 'P1',
+    geometry: { type: 'MultiLineString', coordinates: [[[37.6,55.7],[37.7,55.8]]] }, serviceCalendar: {}, serviceStart: '05:00', serviceEnd: '23:00' }] }) };
+  await withServer(createHandler({ database }), async (base) => {
+    const bad = await fetch(`${base}/api/map/routes?bbox=bad`);
+    assert.equal(bad.status, 400);
+    const response = await fetch(`${base}/api/map/routes?bbox=37,55,38,56&modes=bus`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.type, 'FeatureCollection');
+    assert.equal(body.features[0].properties.routeId, 'R1');
+  });
+});
+
+test('address endpoint delegates to configured geocoder', async () => {
+  await withServer(createHandler({ geocode: async (query) => [{ displayName: `Москва, ${query}`, lon: 37.6, lat: 55.7 }] }), async (base) => {
+    const response = await fetch(`${base}/api/geocode?q=${encodeURIComponent('Тверская улица')}`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.match(body.items[0].displayName, /Тверская улица/);
+  });
+});
+
+test('admin import endpoint accepts a valid dataset only with the bearer token', async () => {
+  const dataset = {
+    source: { id: 'source-test', name: 'Official fixture', url: 'https://example.gov/test', license: 'CC-BY', official: true, updatedAt: '2026-12-01T00:00:00Z' },
+    modes: [{ id: 'bus', name: 'Автобус', color: '#1d9a64' }],
+    routes: [{ id: 'R1', shortName: '1', modeId: 'bus' }],
+    stops: [{ id: 'S1', name: 'Stop', lon: 37.6, lat: 55.7 }],
+    patterns: [{ id: 'P1', routeId: 'R1', geometry: { type: 'LineString', coordinates: [[37.6,55.7],[37.7,55.8]] } }],
+    routeStops: [{ patternId: 'P1', stopId: 'S1', sequence: 0 }],
+    transfers: []
+  };
+  const calls = [];
+  const client = { query: async (sql) => { calls.push(sql); return { rows: [] }; }, release() {} };
+  const database = { connect: async () => client, query: async () => ({ rows: [] }) };
+  await withServer(createHandler({ database, adminToken: 'test-secret' }), async (base) => {
+    const unauthorized = await fetch(`${base}/api/admin/import`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dataset) });
+    assert.equal(unauthorized.status, 401);
+    const response = await fetch(`${base}/api/admin/import`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-secret' }, body: JSON.stringify(dataset) });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).sourceId, 'source-test');
+    assert.ok(calls.includes('COMMIT'));
+  });
+});
