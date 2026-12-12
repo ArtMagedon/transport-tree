@@ -71,14 +71,14 @@ if (files.length === 0) throw new Error("No source files found in transport-tree
 
 const branchRef = await api("GET", "/repos/" + owner + "/" + repo + "/git/ref/heads/" + branch);
 const headSha = branchRef.object.sha;
-if (headSha !== expectedSha) {
-  throw new Error("The main branch advanced during materialization. Expected " + expectedSha + ", found " + headSha + ". Run the workflow again on the latest commit.");
-}
 const headCommit = await api("GET", "/repos/" + owner + "/" + repo + "/git/commits/" + headSha);
 const currentTree = await api("GET", "/repos/" + owner + "/" + repo + "/git/trees/" + headCommit.tree.sha + "?recursive=1");
 if (currentTree.tree?.some((entry) => entry.path === "transport-tree-build/package.json")) {
   console.log("The source tree is already tracked in Git; no materialization is needed.");
   process.exit(0);
+}
+if (headSha !== expectedSha) {
+  throw new Error("The main branch advanced before the source tree was materialized. Expected " + expectedSha + ", found " + headSha + ". Run the workflow again on the latest commit.");
 }
 
 const treeEntries = [];
