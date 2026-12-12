@@ -1,0 +1,34 @@
+name: Transport Tree CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Restore project source
+        run: sh restore-source.sh
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: transport-tree-build/package-lock.json
+      - name: Install dependencies
+        working-directory: transport-tree-build
+        run: npm install
+      - name: Static checks
+        working-directory: transport-tree-build
+        run: npm run check
+      - name: Unit and API tests
+        working-directory: transport-tree-build
+        run: npm test
+      - name: Build frontend
+        working-directory: transport-tree-build
+        run: npm run build --workspace @transport-tree/web
