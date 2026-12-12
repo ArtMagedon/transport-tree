@@ -80,7 +80,7 @@ function isGtfsDate(value) {
 }
 
 function isGtfsTime(value) {
-  return /^\d{2,}:[0-5]\d:[0-5]\d$/.test(value ?? "");
+  return /^\d{1,}:[0-5]\d:[0-5]\d$/.test(value ?? "");
 }
 
 function addUniqueIds(rows, field, label, errors) {
