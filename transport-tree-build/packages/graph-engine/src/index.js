@@ -228,10 +228,8 @@ export function findScheduledTransfers({
     links.push({ toStopId, durationSeconds, transferId, transferType, isSameStop });
     linksByFromStop.set(fromStopId, links);
   };
-  if (sameStopBufferSeconds !== null || minimumConnectionSeconds >= 0) {
-    for (const stopId of targetEventsByStop.keys()) {
-      addLink(stopId, stopId, null, null, 'same_stop', true);
-    }
+  for (const stopId of targetEventsByStop.keys()) {
+    addLink(stopId, stopId, null, null, 'same_stop', true);
   }
   for (const transfer of transfers) {
     if (!transfer || typeof transfer.fromStopId !== 'string' || typeof transfer.toStopId !== 'string' ||
