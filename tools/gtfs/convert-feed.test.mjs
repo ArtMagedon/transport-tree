@@ -103,6 +103,14 @@ test("converts grouped trips to stable normalized route, pattern and stop record
   assert.equal(first.patterns[0].serviceEnd, "24:10:00");
   assert.deepEqual(first.routeStops.map((item) => item.sequence), [0, 1]);
   assert.equal(first.patterns[0].geometry.coordinates.length, 2);
+  assert.equal(first.trips.length, 2);
+  assert.equal(first.tripStopTimes.length, 4);
+  const overnightTrip = first.trips.find((trip) => trip.metadata.gtfsTripId === "T2");
+  assert.equal(overnightTrip.startTime, "24:00:00");
+  assert.equal(overnightTrip.endTime, "24:10:00");
+  const overnightStops = first.tripStopTimes.filter((item) => item.tripId === overnightTrip.id);
+  assert.deepEqual(overnightStops.map((item) => item.arrivalTime), ["24:00:00", "24:10:00"]);
+  assert.equal(first.trips[0].id, second.trips[0].id);
   assert.equal(first.routes[0].officialColor, "#FF0000");
   assert.equal(first.routes[0].modeId, "bus");
   assert.equal(first.routes[0].id, second.routes[0].id);
@@ -241,4 +249,42 @@ test("includes parent station records referenced by served platforms", async (t)
   assert.equal(platform.parentStationId, station.id);
   assert.equal(converted.routeStops.length, 2);
   assert.ok(converted.routeStops.every((item) => item.stopId !== station.id));
+});
+
+
+test("preserves interpolated stop times, pickup/drop-off policy and timepoint flags", async (t) => {
+  const directory = await makeFeed(t, {
+    "stops.txt": [
+      "stop_id,stop_name,stop_lat,stop_lon,location_type",
+      "S1,Stop One,55.7500,37.6100,0",
+      "S2,Stop Two,55.7550,37.6150,0",
+      "S3,Stop Three,55.7600,37.6200,0"
+    ].join("\n") + "\n",
+    "trips.txt": [
+      "route_id,service_id,trip_id,shape_id,direction_id,trip_headsign",
+      "R1,WEEKDAY,T1,SH1,0,Terminal B"
+    ].join("\n") + "\n",
+    "stop_times.txt": [
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type,timepoint",
+      "T1,06:00:00,06:00:00,S1,1,0,0,1",
+      "T1,,,S2,2,1,2,0",
+      "T1,06:20:00,06:20:00,S3,3,0,0,1"
+    ].join("\n") + "\n",
+    "shapes.txt": [
+      "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence",
+      "SH1,55.7500,37.6100,1",
+      "SH1,55.7550,37.6150,2",
+      "SH1,55.7600,37.6200,3"
+    ].join("\n") + "\n"
+  });
+  const converted = await convertGtfsDirectory(directory, {
+    catalog: eligibleCatalog(),
+    sourceId: "official-test-feed"
+  });
+  assert.equal(converted.tripStopTimes.length, 3);
+  assert.equal(converted.tripStopTimes[1].arrivalTime, null);
+  assert.equal(converted.tripStopTimes[1].departureTime, null);
+  assert.equal(converted.tripStopTimes[1].pickupType, 1);
+  assert.equal(converted.tripStopTimes[1].dropOffType, 2);
+  assert.equal(converted.tripStopTimes[1].timepoint, false);
 });
