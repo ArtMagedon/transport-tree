@@ -278,6 +278,10 @@ export function findScheduledTransfers({
           if (target.tripId === fromTrip.tripId) continue;
           if (!includeSameRoute && target.routeId === fromTrip.routeId) continue;
           const durationKnown = transferDuration !== null || (link.isSameStop && sameStopBufferSeconds !== null);
+          if (connections.length >= cap) {
+            truncated = true;
+            break;
+          }
           connections.push({
             fromRouteId: fromTrip.routeId,
             toRouteId: target.routeId,
@@ -296,10 +300,6 @@ export function findScheduledTransfers({
             approximate: Boolean(fromStopTime.timepoint === false || target.approximate),
             timingStatus: durationKnown ? 'schedule_and_transfer_time_checked' : 'schedule_match_transfer_time_unknown'
           });
-          if (connections.length >= cap) {
-            truncated = true;
-            break;
-          }
         }
         if (truncated) break;
       }
