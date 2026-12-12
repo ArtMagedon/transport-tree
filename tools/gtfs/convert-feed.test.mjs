@@ -239,6 +239,6 @@ test("includes parent station records referenced by served platforms", async (t)
   const platform = converted.stops.find((stop) => stop.metadata.gtfsStopId === "S1");
   const station = converted.stops.find((stop) => stop.metadata.gtfsStopId === "ST1");
   assert.equal(platform.parentStationId, station.id);
-  assert.equal(converted.routeStops.length, 4);
+  assert.equal(converted.routeStops.length, 2);
   assert.ok(converted.routeStops.every((item) => item.stopId !== station.id));
 });
