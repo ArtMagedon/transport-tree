@@ -26,6 +26,18 @@ function parseCoordinate(value, min, max) {
   return Number.isFinite(number) && number >= min && number <= max ? number : null;
 }
 
+function parseGtfsClock(value) {
+  const match = /^(\\d{1,}):([0-5]\\d):([0-5]\\d)$/.exec(value ?? '');
+  if (!match) return null;
+  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+}
+
+function isIsoDate(value) {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value ?? '')) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function getBBox(value) {
   if (!value) return null;
   const numbers = value.split(',').map(Number);
@@ -183,6 +195,55 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
             transferId: `${row.fromStopId}:${row.toStopId}:${row.transferType}`, fromStopId: row.fromStopId, toStopId: row.toStopId,
             distanceM: Number(row.distanceM), transferType: row.transferType } }));
         return send(response, 200, { routeId, connections });
+      }
+      const timetableMatch = url.pathname.match(/^\\/api\\/routes\\/([^/]+)\\/timetable$/);
+      if (request.method === 'GET' && timetableMatch) {
+        if (!database) return send(response, 503, { error: 'База транспортных данных не подключена.' });
+        let routeId;
+        try { routeId = decodeURIComponent(timetableMatch[1]); }
+        catch { return send(response, 400, { error: 'Некорректный идентификатор маршрута.' }); }
+        const date = url.searchParams.get('date') ?? '';
+        if (!isIsoDate(date)) return send(response, 400, { error: 'Параметр date обязателен и должен иметь формат YYYY-MM-DD.' });
+        const afterValue = url.searchParams.get('after');
+        const afterSeconds = afterValue === null ? null : parseGtfsClock(afterValue);
+        if (afterValue !== null && afterSeconds === null) {
+          return send(response, 400, { error: 'Параметр after должен иметь формат HH:MM:SS; часы GTFS могут превышать 24.' });
+        }
+        const limit = Number(url.searchParams.get('limit') ?? 200);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+          return send(response, 400, { error: 'Параметр limit должен быть целым числом от 1 до 500.' });
+        }
+        const weekday = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(`${date}T00:00:00.000Z`).getUTCDay()];
+        const result = await database.query(`SELECT
+          t.id AS "tripId",t.external_id AS "externalId",t.service_id AS "serviceId",
+          t.trip_headsign AS headsign,t.trip_short_name AS "shortName",t.direction_id AS "directionId",
+          t.start_time AS "startTime",t.end_time AS "endTime",p.id AS "patternId",p.direction_name AS direction,
+          jsonb_agg(jsonb_build_object(
+            'sequence',st.stop_sequence,'stopId',st.stop_id,'stopName',s.name,
+            'arrivalTime',st.arrival_time,'departureTime',st.departure_time,
+            'pickupType',st.pickup_type,'dropOffType',st.drop_off_type,
+            'stopHeadsign',st.stop_headsign,'shapeDistTraveled',st.shape_dist_traveled,
+            'timepoint',st.timepoint
+          ) ORDER BY st.stop_sequence) AS "stopTimes"
+        FROM route_trips t
+        JOIN route_patterns p ON p.id=t.pattern_id
+        JOIN trip_stop_times st ON st.trip_id=t.id
+        JOIN stops s ON s.id=st.stop_id
+        WHERE p.route_id=$1
+          AND (
+            COALESCE(p.service_calendar->'addedDates','[]'::jsonb) ? $2
+            OR (
+              $2::date BETWEEN NULLIF(p.service_calendar->>'startDate','')::date
+                AND NULLIF(p.service_calendar->>'endDate','')::date
+              AND COALESCE(p.service_calendar->'days','[]'::jsonb) ? $3
+              AND NOT (COALESCE(p.service_calendar->'removedDates','[]'::jsonb) ? $2)
+            )
+          )
+          AND ($4::integer IS NULL OR t.start_time_seconds >= $4)
+        GROUP BY t.id,p.id
+        ORDER BY t.start_time_seconds NULLS LAST,t.id
+        LIMIT $5`, [routeId, date, weekday, afterSeconds, limit]);
+        return send(response, 200, { routeId, date, items: result.rows });
       }
       if (request.method === 'POST' && url.pathname === '/api/admin/import') {
         if (!adminToken || request.headers.authorization !== `Bearer ${adminToken}`) return send(response, 401, { error: 'Недостаточно прав для импорта.' });
