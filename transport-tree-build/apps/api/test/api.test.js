@@ -52,17 +52,89 @@ test('unknown API paths return JSON 404', async () => {
   });
 });
 
-test('walking-transfer endpoint accepts reverse-oriented transfer rows', async () => {
+test('connection lookup keeps GTFS transfer rules directional', async () => {
   const statements = [];
   const database = { query: async (sql) => {
     statements.push(sql);
-    if (sql.includes('WITH source_stops')) return { rows: [] };
     return { rows: [] };
   } };
   await withServer(createHandler({ database }), async (base) => {
     const response = await fetch(`${base}/api/routes/R1/connections?maxDistance=250`);
     assert.equal(response.status, 200);
-    assert.ok(statements.some((sql) => sql.includes('SELECT t.to_stop_id AS from_stop_id')));
+    const query = statements.find((sql) => sql.includes('WITH source_stops'));
+    assert.ok(query.includes('SELECT t.from_stop_id,t.to_stop_id'));
+    assert.equal(query.includes('SELECT t.to_stop_id AS from_stop_id'), false);
+  });
+});
+
+test('date-specific connections match actual arrival and departure events using minimum transfer time', async () => {
+  const calls = [];
+  const database = {
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes('WITH source_stops')) return { rows: [{
+        routeId: 'R2', shortName: '2', longName: 'Route two', modeId: 'bus', color: '#1d9a64',
+        sourcePatternId: 'P1', targetPatternId: 'P2', fromStopId: 'S2', toStopId: 'S2',
+        distanceM: '0', transferType: 'minimum_time', durationSeconds: 120,
+        sourceCalendar: {}, targetCalendar: {}, sourceStart: '05:00', sourceEnd: '23:00',
+        targetStart: '05:00', targetEnd: '23:00'
+      }] };
+      if (sql.includes('FROM service_trips')) return { rows: [
+        { patternId: 'P1', tripId: 'A1', stopId: 'S2', arrivalTime: '08:10:00', departureTime: '08:10:00', pickupType: 0, dropOffType: 0, timepoint: true },
+        { patternId: 'P2', tripId: 'B1', stopId: 'S2', arrivalTime: '08:11:59', departureTime: '08:11:59', pickupType: 0, dropOffType: 0, timepoint: true },
+        { patternId: 'P2', tripId: 'B2', stopId: 'S2', arrivalTime: '08:12:00', departureTime: '08:12:00', pickupType: 0, dropOffType: 0, timepoint: true }
+      ] };
+      return { rows: [] };
+    }
+  };
+
+  await withServer(createHandler({ database }), async (base) => {
+    const response = await fetch(`${base}/api/routes/R1/connections?date=2026-12-12&maxDistance=300`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.serviceDate, '2026-12-12');
+    assert.equal(body.connections.length, 1);
+    const timing = body.connections[0].edge.timing;
+    assert.equal(timing.status, 'feasible');
+    assert.equal(timing.requiredTransferSeconds, 120);
+    assert.equal(timing.matches.length, 1);
+    assert.equal(timing.matches[0].departingTripId, 'B2');
+    assert.equal(timing.matches[0].slackSeconds, 0);
+    assert.deepEqual(calls[1].params, [['P1', 'P2'], ['S2'], '2026-12-12', 'sat']);
+    assert.ok(calls[1].sql.includes('addedDates'));
+    assert.ok(calls[1].sql.includes('removedDates'));
+  });
+});
+
+test('date-specific connections mark missing walking duration as unknown', async () => {
+  const database = {
+    query: async (sql) => sql.includes('WITH source_stops')
+      ? { rows: [{
+          routeId: 'R2', shortName: '2', modeId: 'bus', color: '#1d9a64',
+          sourcePatternId: 'P1', targetPatternId: 'P2', fromStopId: 'S1', toStopId: 'S2',
+          distanceM: '120', transferType: 'recommended', durationSeconds: null
+        }] }
+      : { rows: [
+          { patternId: 'P1', tripId: 'A1', stopId: 'S1', arrivalTime: '08:10:00', departureTime: '08:10:00', dropOffType: 0, pickupType: 0, timepoint: true },
+          { patternId: 'P2', tripId: 'B1', stopId: 'S2', arrivalTime: '08:12:00', departureTime: '08:12:00', dropOffType: 0, pickupType: 0, timepoint: true }
+        ] }
+  };
+  await withServer(createHandler({ database }), async (base) => {
+    const response = await fetch(`${base}/api/routes/R1/connections?date=2026-12-12`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.connections[0].edge.timing.status, 'unknown');
+    assert.equal(body.connections[0].edge.timing.requiredTransferSeconds, null);
+  });
+});
+
+test('date-specific connections reject impossible dates before querying data', async () => {
+  let queries = 0;
+  const database = { query: async () => { queries += 1; return { rows: [] }; } };
+  await withServer(createHandler({ database }), async (base) => {
+    const response = await fetch(`${base}/api/routes/R1/connections?date=2026-02-31`);
+    assert.equal(response.status, 400);
+    assert.equal(queries, 0);
   });
 });
 
