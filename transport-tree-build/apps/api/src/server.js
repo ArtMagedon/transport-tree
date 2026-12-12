@@ -241,7 +241,7 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
           )
           AND ($4::integer IS NULL OR t.start_time_seconds >= $4)
         GROUP BY t.id,p.id
-        ORDER BY t.start_time_seconds NULLS LAST,t.id
+        ORDER BY MIN(t.start_time_seconds) NULLS LAST,t.id
         LIMIT $5`, [routeId, date, weekday, afterSeconds, limit]);
         return send(response, 200, { routeId, date, items: result.rows });
       }
