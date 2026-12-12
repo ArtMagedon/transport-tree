@@ -78,8 +78,9 @@ test('finds a same-stop transfer only when scheduled arrival allows the configur
   assert.equal(result.connections.length, 1);
   assert.equal(result.connections[0].requiredTransferSeconds, 180);
   assert.equal(result.connections[0].connectionSlackSeconds, 120);
-  assert.equal(result.connections[0].transferTimeKnown, true);
-  assert.equal(result.connections[0].timingStatus, 'schedule_and_transfer_time_checked');
+  assert.equal(result.connections[0].transferTimeKnown, false);
+  assert.equal(result.connections[0].transferTimeSource, 'configured_same_stop_buffer');
+  assert.equal(result.connections[0].timingStatus, 'schedule_with_configured_buffer');
 });
 
 test('labels same-stop schedule matches as unverified when physical transfer time is unknown', () => {
