@@ -12,8 +12,34 @@ const MODE_FALLBACK = [
   { id: 'mcc', name: 'МЦК', color: '#df1f78' },
   { id: 'mcd', name: 'МЦД', color: '#168b64' }
 ];
+function getMoscowServiceDate() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function isValidServiceDate(value) {
+  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function timingSummary(timing) {
+  const first = timing.matches?.[0];
+  const pair = first ? `${first.arrivalTime} → ${first.departureTime}` : '';
+  const count = timing.matchCount ?? timing.matches?.length ?? 0;
+  if (timing.status === 'feasible') return `Минимальная пересадка соблюдается; ${count} пар рейсов (${pair}).`;
+  if (timing.status === 'timed') return `GTFS указывает гарантированную временную пересадку; ${count} пар рейсов (${pair}).`;
+  if (timing.status === 'estimated') return `Предварительное совпадение: используются приблизительные времена (${count} пар; ${pair}).`;
+  if (timing.status === 'incomplete') return 'Проверка неполная: достигнут лимит записей расписания.';
+  return `Время пешего перехода не подтверждено; расписное совпадение ${count} пар (${pair}).`;
+}
+
 const INITIAL_SETTINGS = {
   diameter: 300, maxWalk: 300, opacity: 30, leftWidth: 292, rightWidth: 310,
+  serviceDate: getMoscowServiceDate(),
   showLeft: true, showRight: true,
   modes: Object.fromEntries(MODE_FALLBACK.map((mode) => [mode.id, true]))
 };
@@ -120,7 +146,7 @@ export default function App() {
     const selected = new Set(currentGraph.nodes.map((node) => node.routeId));
     await Promise.all(currentGraph.nodes.map(async (node) => {
       try {
-        const response = await api(`/api/routes/${encodeURIComponent(node.routeId)}/connections?maxDistance=${settingsRef.current.maxWalk}`);
+        const response = await api(`/api/routes/${encodeURIComponent(node.routeId)}/connections?maxDistance=${settingsRef.current.maxWalk}&date=${encodeURIComponent(settingsRef.current.serviceDate)}`);
         for (const item of response.connections ?? []) {
           if (!modeSet.has(item.route.modeId)) continue;
           const routeId = item.route.routeId;
@@ -230,7 +256,7 @@ export default function App() {
 
   useEffect(() => {
     if (graphRef.current) void refreshConnections(graphRef.current);
-  }, [settings.maxWalk, settings.modes, refreshConnections]);
+  }, [settings.maxWalk, settings.modes, settings.serviceDate, refreshConnections]);
 
   useEffect(() => {
     if (!origin) return undefined;
@@ -329,6 +355,7 @@ export default function App() {
         const importedSettings = { ...INITIAL_SETTINGS, ...project.settings };
         if (!Number.isInteger(importedSettings.diameter) || importedSettings.diameter < 0 || importedSettings.diameter > 1000 || importedSettings.diameter % 5 !== 0) throw new Error('Некорректный диаметр зоны поиска в проекте.');
         if (!Number.isFinite(importedSettings.maxWalk) || importedSettings.maxWalk < 0 || importedSettings.maxWalk > 1000 || !Number.isFinite(importedSettings.opacity) || importedSettings.opacity < 10 || importedSettings.opacity > 80) throw new Error('Некорректные настройки пересадок или прозрачности.');
+        if (!isValidServiceDate(importedSettings.serviceDate)) throw new Error('Некорректная дата поездки в файле проекта.');
         setSettings(importedSettings); settingsRef.current = importedSettings;
       }
       originRef.current = project.origin ?? null;
@@ -395,7 +422,8 @@ export default function App() {
         </section>
         <section className="setting-section">
           <h3>Пересадки</h3>
-          <div className="setting-value">Максимальный пеший переход <strong>{settings.maxWalk} м</strong></div>
+          <label className="service-date"><span>Дата поездки</span><input type="date" value={settings.serviceDate} onChange={(event) => changeSettings({ serviceDate: event.target.value })} /></label>
+          <div className="setting-value">Максимальная дистанция перехода <strong>{settings.maxWalk} м</strong></div>
           <input type="range" min="0" max="1000" step="10" value={settings.maxWalk} onChange={(event) => changeSettings({ maxWalk: Number(event.target.value) })} />
           <div className="range-labels"><span>0 м</span><span>1000 м</span></div>
           <div className="setting-value mt"><span>Прозрачность доступных маршрутов</span><strong>{settings.opacity}%</strong></div>
@@ -432,7 +460,7 @@ export default function App() {
               {index > 0 && <div className="tree-connector" />}
               <div className="tree-node" style={{ '--route-color': node.color || mode?.color || '#64748b' }}>
                 <div className="tree-node-icon">{node.modeId === 'metro' ? 'М' : node.modeId === 'mcd' ? 'D' : node.modeId === 'mcc' ? 'К' : node.shortName?.slice(0, 1) || '•'}</div>
-                <div className="tree-node-content"><strong>{node.shortName ?? node.routeId}</strong><span>{node.longName || mode?.name || node.modeId}</span>{parents.length > 1 && <small>Связей с родителями: {parents.length}</small>}</div>
+                <div className="tree-node-content"><strong>{node.shortName ?? node.routeId}</strong><span>{node.longName || mode?.name || node.modeId}</span>{parents.length > 1 && <small>Связей с родителями: {parents.length}</small>}{parents.map((edge) => edge.timing && <small key={edge.transferId}>{timingSummary(edge.timing)}</small>)}</div>
                 <button className="remove-node" onClick={() => void selectRoute(node.routeId)} title="Убрать маршрут">×</button>
               </div>
             </div>;
