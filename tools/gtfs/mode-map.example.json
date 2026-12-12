@@ -1,0 +1,11 @@
+{
+  "routeTypes": {
+    "0": "tram",
+    "1": "metro",
+    "3": "bus",
+    "11": "trolleybus"
+  },
+  "routeOverrides": {
+    "replace-with-exact-gtfs-route-id": "mcc"
+  }
+}
