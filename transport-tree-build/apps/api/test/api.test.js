@@ -66,6 +66,38 @@ test('walking-transfer endpoint accepts reverse-oriented transfer rows', async (
   });
 });
 
+test('route timetable requires a valid service date and supports GTFS hours after midnight', async () => {
+  const calls = [];
+  const database = {
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      return { rows: [{
+        tripId: 'T1', externalId: 'GTFS-T1', serviceId: 'weekday',
+        startTime: '24:05:00', endTime: '24:45:00',
+        stopTimes: [{ sequence: 1, stopId: 'S1', departureTime: '24:05:00' }]
+      }] };
+    }
+  };
+  await withServer(createHandler({ database }), async (base) => {
+    const badDate = await fetch(`${base}/api/routes/R1/timetable?date=2026-02-31`);
+    assert.equal(badDate.status, 400);
+
+    const badTime = await fetch(`${base}/api/routes/R1/timetable?date=2026-12-12&after=25:60:00`);
+    assert.equal(badTime.status, 400);
+
+    const response = await fetch(`${base}/api/routes/R1/timetable?date=2026-12-12&after=24:00:00&limit=5`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.date, '2026-12-12');
+    assert.equal(body.items[0].tripId, 'T1');
+    assert.ok(calls[0].sql.includes('route_trips'));
+    assert.ok(calls[0].sql.includes('trip_stop_times'));
+    assert.ok(calls[0].sql.includes('addedDates'));
+    assert.ok(calls[0].sql.includes('removedDates'));
+    assert.deepEqual(calls[0].params, ['R1', '2026-12-12', 'sat', 86400, 5]);
+  });
+});
+
 test('service windows exclude day-incompatible routes and allow time overlap', () => {
   assert.equal(schedulesOverlap({ days: ['mon'] }, '05:00', '23:00', { days: ['sun'] }, '21:00', '02:00'), false);
   assert.equal(schedulesOverlap({ days: ['mon'] }, '05:00', '23:00', { days: ['mon'] }, '07:00', '22:00'), true);
