@@ -147,3 +147,172 @@ function hasCycle(graph) {
   };
   return graph.nodes.some((node) => visit(node.routeId));
 }
+
+
+function parseScheduleSeconds(value) {
+  if (typeof value !== 'string' || !/^\\d{1,}:[0-5]\\d:[0-5]\\d$/.test(value)) return null;
+  const [hours, minutes, seconds] = value.split(':').map(Number);
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
+function readNonNegativeInteger(value, name, fallback) {
+  const resolved = value ?? fallback;
+  if (!Number.isSafeInteger(resolved) || resolved < 0) {
+    throw new TypeError(name + ' должен быть целым неотрицательным числом.');
+  }
+  return resolved;
+}
+
+function timepointIsExact(value) {
+  return value !== false && value !== 0 && value !== '0';
+}
+
+/**
+ * Finds schedule-compatible transfers between two sets of trips.
+ *
+ * The function does not infer pedestrian duration from straight-line distance.
+ * When a transfer duration is missing, the result is explicitly marked as
+ * schedule-compatible with unknown physical transfer time.
+ */
+export function findScheduledTransfers({
+  fromTrips,
+  toTrips,
+  transfers = [],
+  maxWaitSeconds = 3600,
+  minimumConnectionSeconds = 0,
+  sameStopBufferSeconds = null,
+  allowApproximateTimes = false,
+  includeSameRoute = false,
+  maxResults = 500
+} = {}) {
+  if (!Array.isArray(fromTrips) || !Array.isArray(toTrips) || !Array.isArray(transfers)) {
+    throw new TypeError('fromTrips, toTrips и transfers должны быть массивами.');
+  }
+  readNonNegativeInteger(maxWaitSeconds, 'maxWaitSeconds', 3600);
+  readNonNegativeInteger(minimumConnectionSeconds, 'minimumConnectionSeconds', 0);
+  readNonNegativeInteger(maxResults, 'maxResults', 500);
+  if (maxResults === 0) throw new TypeError('maxResults должен быть больше нуля.');
+  if (sameStopBufferSeconds !== null) {
+    readNonNegativeInteger(sameStopBufferSeconds, 'sameStopBufferSeconds', null);
+  }
+
+  const targetEventsByStop = new Map();
+  for (const trip of toTrips) {
+    if (!trip || typeof trip.tripId !== 'string' || typeof trip.routeId !== 'string' ||
+        !Array.isArray(trip.stopTimes)) continue;
+    for (const stopTime of trip.stopTimes) {
+      if (!stopTime || typeof stopTime.stopId !== 'string') continue;
+      if ((stopTime.pickupType ?? 0) !== 0) continue;
+      if (!allowApproximateTimes && !timepointIsExact(stopTime.timepoint)) continue;
+      const departureSeconds = parseScheduleSeconds(stopTime.departureTime);
+      if (departureSeconds === null) continue;
+      const events = targetEventsByStop.get(stopTime.stopId) ?? [];
+      events.push({
+        tripId: trip.tripId,
+        routeId: trip.routeId,
+        stopId: stopTime.stopId,
+        departureTime: stopTime.departureTime,
+        departureSeconds,
+        approximate: !timepointIsExact(stopTime.timepoint)
+      });
+      targetEventsByStop.set(stopTime.stopId, events);
+    }
+  }
+  for (const events of targetEventsByStop.values()) {
+    events.sort((left, right) => left.departureSeconds - right.departureSeconds);
+  }
+
+  const linksByFromStop = new Map();
+  const addLink = (fromStopId, toStopId, durationSeconds, transferId, transferType, isSameStop = false) => {
+    const links = linksByFromStop.get(fromStopId) ?? [];
+    links.push({ toStopId, durationSeconds, transferId, transferType, isSameStop });
+    linksByFromStop.set(fromStopId, links);
+  };
+  if (sameStopBufferSeconds !== null || minimumConnectionSeconds >= 0) {
+    for (const stopId of targetEventsByStop.keys()) {
+      addLink(stopId, stopId, sameStopBufferSeconds, null, 'same_stop', true);
+    }
+  }
+  for (const transfer of transfers) {
+    if (!transfer || typeof transfer.fromStopId !== 'string' || typeof transfer.toStopId !== 'string' ||
+        transfer.fromStopId === transfer.toStopId) continue;
+    if (['prohibited', 'no_transfer', '3', 3].includes(transfer.type)) continue;
+    const rawDuration = transfer.durationSeconds ?? transfer.durationS ?? null;
+    const durationSeconds = rawDuration === null ? null : readNonNegativeInteger(rawDuration, 'durationSeconds', null);
+    addLink(transfer.fromStopId, transfer.toStopId, durationSeconds,
+      transfer.id ?? null, transfer.type ?? null);
+  }
+
+  const connections = [];
+  let truncated = false;
+  const maxWait = readNonNegativeInteger(maxWaitSeconds, 'maxWaitSeconds', 3600);
+  const minimumBuffer = readNonNegativeInteger(minimumConnectionSeconds, 'minimumConnectionSeconds', 0);
+  const cap = readNonNegativeInteger(maxResults, 'maxResults', 500);
+
+  for (const fromTrip of fromTrips) {
+    if (!fromTrip || typeof fromTrip.tripId !== 'string' || typeof fromTrip.routeId !== 'string' ||
+        !Array.isArray(fromTrip.stopTimes)) continue;
+    for (const fromStopTime of fromTrip.stopTimes) {
+      if (!fromStopTime || typeof fromStopTime.stopId !== 'string') continue;
+      if ((fromStopTime.dropOffType ?? 0) !== 0) continue;
+      if (!allowApproximateTimes && !timepointIsExact(fromStopTime.timepoint)) continue;
+      const arrivalSeconds = parseScheduleSeconds(fromStopTime.arrivalTime);
+      if (arrivalSeconds === null) continue;
+      const links = linksByFromStop.get(fromStopTime.stopId) ?? [];
+      for (const link of links) {
+        const targetEvents = targetEventsByStop.get(link.toStopId) ?? [];
+        const transferDuration = link.durationSeconds;
+        const requiredTransferSeconds = Math.max(minimumBuffer, transferDuration ?? 0);
+        const firstFeasible = arrivalSeconds + requiredTransferSeconds;
+        let low = 0;
+        let high = targetEvents.length;
+        while (low < high) {
+          const middle = (low + high) >>> 1;
+          if (targetEvents[middle].departureSeconds < firstFeasible) low = middle + 1;
+          else high = middle;
+        }
+        for (let index = low; index < targetEvents.length; index += 1) {
+          const target = targetEvents[index];
+          const waitSeconds = target.departureSeconds - arrivalSeconds;
+          if (waitSeconds - requiredTransferSeconds > maxWait) break;
+          if (target.tripId === fromTrip.tripId) continue;
+          if (!includeSameRoute && target.routeId === fromTrip.routeId) continue;
+          const durationKnown = transferDuration !== null || (link.isSameStop && sameStopBufferSeconds !== null);
+          connections.push({
+            fromRouteId: fromTrip.routeId,
+            toRouteId: target.routeId,
+            fromTripId: fromTrip.tripId,
+            toTripId: target.tripId,
+            fromStopId: fromStopTime.stopId,
+            toStopId: target.stopId,
+            arrivalTime: fromStopTime.arrivalTime,
+            departureTime: target.departureTime,
+            waitSeconds,
+            requiredTransferSeconds,
+            connectionSlackSeconds: waitSeconds - requiredTransferSeconds,
+            transferTimeKnown: durationKnown,
+            transferId: link.transferId,
+            transferType: link.transferType,
+            approximate: Boolean(fromStopTime.timepoint === false || target.approximate),
+            timingStatus: durationKnown ? 'schedule_and_transfer_time_checked' : 'schedule_match_transfer_time_unknown'
+          });
+          if (connections.length >= cap) {
+            truncated = true;
+            break;
+          }
+        }
+        if (truncated) break;
+      }
+      if (truncated) break;
+    }
+    if (truncated) break;
+  }
+
+  connections.sort((left, right) =>
+    left.connectionSlackSeconds - right.connectionSlackSeconds ||
+    left.waitSeconds - right.waitSeconds ||
+    left.fromTripId.localeCompare(right.fromTripId) ||
+    left.toTripId.localeCompare(right.toTripId)
+  );
+  return { connections, truncated };
+}
