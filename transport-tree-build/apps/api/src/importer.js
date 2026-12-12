@@ -1,7 +1,7 @@
 const allowedModes = new Set(['bus', 'tram', 'trolleybus', 'minibus', 'metro', 'mcc', 'mcd']);
 const fixedModeColors = { bus: '#1d9a64', tram: '#df3c42', trolleybus: '#2875cf', minibus: '#8353c7' };
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const isGtfsTime = (value) => typeof value === 'string' && /^\\d{1,}:[0-5]\\d:[0-5]\\d$/.test(value);
+const isGtfsTime = (value) => typeof value === 'string' && /^\d{1,}:[0-5]\d:[0-5]\d$/.test(value);
 const isOptionalGtfsTime = (value) => value === null || value === undefined || value === '' || isGtfsTime(value);
 
 export function validateDataset(dataset, { allowTestDatasets = false } = {}) {
