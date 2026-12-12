@@ -14,9 +14,11 @@ jobs:
         env:
           GH_REPOSITORY: ${{ github.repository }}
           GH_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           curl --fail --location --silent --show-error \
             -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
             "https://api.github.com/repos/${GH_REPOSITORY}/tarball/${GH_SHA}" \
             --output repository.tar.gz
           tar -xzf repository.tar.gz --strip-components=1
@@ -38,3 +40,30 @@ jobs:
       - name: Build frontend
         working-directory: transport-tree-build
         run: npm run build
+      - name: PostGIS, API and web integration smoke test
+        working-directory: transport-tree-build
+        env:
+          ADMIN_TOKEN: ci-admin-token
+        run: |
+          set -eu
+          cat > .env <<'ENV'
+          POSTGRES_PASSWORD=ci-postgres-password
+          ADMIN_TOKEN=ci-admin-token
+          GEOCODER_CONTACT=ci@example.invalid
+          ENV
+          cleanup() { docker compose down -v; }
+          trap cleanup EXIT
+          docker compose up --build --detach
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3001/api/health | jq -e '.database == "ok"' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            docker compose logs
+            exit 1
+          fi
+          ADMIN_TOKEN="$ADMIN_TOKEN" sh apps/api/test/integration-smoke.sh
