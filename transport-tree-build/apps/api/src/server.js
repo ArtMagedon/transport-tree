@@ -2,6 +2,7 @@ import http from 'node:http';
 import { URL } from 'node:url';
 import { createDatabase } from './database.js';
 import { importDataset } from './importer.js';
+import { findScheduledTransfers } from '../../../packages/graph-engine/src/index.js';
 
 const DEFAULT_MODES = [
   { id: 'bus', name: 'Автобус / электробус', color: '#1d9a64' },
@@ -184,6 +185,102 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
           GROUP BY t.id
           ORDER BY t.start_time NULLS LAST,t.id`, [patternId, serviceDate, weekday]);
         return send(response, 200, { patternId, serviceDate, items: result.rows });
+      }
+
+      const patternConnectionsMatch = url.pathname.match(/^\/api\/patterns\/([^/]+)\/scheduled-connections$/);
+      if (request.method === 'GET' && patternConnectionsMatch) {
+        if (!database) return send(response, 503, { error: 'База транспортных данных не подключена.' });
+        const fromPatternId = decodeURIComponent(patternConnectionsMatch[1]);
+        const toPatternId = url.searchParams.get('toPatternId') ?? '';
+        if (!toPatternId) return send(response, 400, { error: 'Параметр toPatternId обязателен.' });
+        const serviceDate = url.searchParams.get('date') ?? '';
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(serviceDate)) {
+          return send(response, 400, { error: 'Параметр date обязателен и должен иметь формат YYYY-MM-DD.' });
+        }
+        const parsedDate = new Date(serviceDate + 'T00:00:00Z');
+        if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== serviceDate) {
+          return send(response, 400, { error: 'Параметр date содержит некорректную календарную дату.' });
+        }
+        const maxWaitSeconds = Number(url.searchParams.get('maxWaitSeconds') ?? 3600);
+        const minimumConnectionSeconds = Number(url.searchParams.get('minimumConnectionSeconds') ?? 0);
+        const sameStopBufferParam = url.searchParams.get('sameStopBufferSeconds');
+        const sameStopBufferSeconds = sameStopBufferParam === null ? null : Number(sameStopBufferParam);
+        const maxResults = Number(url.searchParams.get('maxResults') ?? 500);
+        const allowApproximateTimes = url.searchParams.get('allowApproximateTimes') === 'true';
+        const isUnsignedInteger = (value) => Number.isSafeInteger(value) && value >= 0;
+        if (!isUnsignedInteger(maxWaitSeconds) || maxWaitSeconds > 86400 ||
+            !isUnsignedInteger(minimumConnectionSeconds) || minimumConnectionSeconds > 3600 ||
+            (sameStopBufferSeconds !== null && (!isUnsignedInteger(sameStopBufferSeconds) || sameStopBufferSeconds > 3600)) ||
+            !isUnsignedInteger(maxResults) || maxResults < 1 || maxResults > 5000) {
+          return send(response, 400, { error: 'Параметры ожидания, времени пересадки или количества результатов выходят за допустимые пределы.' });
+        }
+
+        const weekdays = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+        const weekday = weekdays[parsedDate.getUTCDay()];
+        const loadPatternTrips = async (patternId) => {
+          const result = await database.query(`SELECT t.id AS "tripId",t.route_id AS "routeId",t.service_id AS "serviceId",
+            t.start_time AS "startTime",t.end_time AS "endTime",t.metadata,
+            COALESCE(jsonb_agg(jsonb_build_object(
+              'stopId',st.stop_id,'sequence',st.stop_sequence,'arrivalTime',st.arrival_time,
+              'departureTime',st.departure_time,'pickupType',st.pickup_type,
+              'dropOffType',st.drop_off_type,'timepoint',st.timepoint
+            ) ORDER BY st.stop_sequence) FILTER (WHERE st.trip_id IS NOT NULL),'[]'::jsonb) AS "stopTimes"
+            FROM service_trips t
+            JOIN route_patterns p ON p.id=t.pattern_id
+            LEFT JOIN trip_stop_times st ON st.trip_id=t.id
+            WHERE t.pattern_id=$1 AND (
+              COALESCE(p.service_calendar->'addedDates','[]'::jsonb) ? $2
+              OR (
+                NOT (COALESCE(p.service_calendar->'removedDates','[]'::jsonb) ? $2)
+                AND (p.service_calendar->>'startDate' IS NULL OR p.service_calendar->>'startDate' <= $2)
+                AND (p.service_calendar->>'endDate' IS NULL OR p.service_calendar->>'endDate' >= $2)
+                AND (
+                  p.service_calendar->'days' IS NULL
+                  OR p.service_calendar->'days' @> to_jsonb(ARRAY[$3::text])
+                )
+              )
+            )
+            GROUP BY t.id
+            ORDER BY t.start_time NULLS LAST,t.id`, [patternId, serviceDate, weekday]);
+          return result.rows;
+        };
+        const [fromTrips, toTrips] = await Promise.all([
+          loadPatternTrips(fromPatternId),
+          loadPatternTrips(toPatternId)
+        ]);
+        const fromStopIds = [...new Set(fromTrips.flatMap((trip) => (trip.stopTimes ?? []).map((item) => item.stopId)).filter(Boolean))];
+        const toStopIds = [...new Set(toTrips.flatMap((trip) => (trip.stopTimes ?? []).map((item) => item.stopId)).filter(Boolean))];
+        let transferRows = [];
+        if (fromStopIds.length && toStopIds.length) {
+          const transferResult = await database.query(`SELECT id,from_stop_id AS "fromStopId",to_stop_id AS "toStopId",
+            duration_s AS "durationSeconds",transfer_type AS type,distance_m AS "distanceM"
+            FROM transfers
+            WHERE from_stop_id=ANY($1::text[]) AND to_stop_id=ANY($2::text[])`, [fromStopIds, toStopIds]);
+          transferRows = transferResult.rows;
+        }
+        const result = findScheduledTransfers({
+          fromTrips,
+          toTrips,
+          transfers: transferRows,
+          maxWaitSeconds,
+          minimumConnectionSeconds,
+          sameStopBufferSeconds,
+          allowApproximateTimes,
+          maxResults
+        });
+        return send(response, 200, {
+          fromPatternId,
+          toPatternId,
+          serviceDate,
+          items: result.connections,
+          truncated: result.truncated,
+          assumptions: {
+            allowApproximateTimes,
+            sameStopBufferSeconds,
+            minimumConnectionSeconds,
+            distanceIsNotConvertedToWalkingTime: true
+          }
+        });
       }
       const connectionMatch = url.pathname.match(/^\/api\/routes\/([^/]+)\/connections$/);
       if (request.method === 'GET' && connectionMatch) {
