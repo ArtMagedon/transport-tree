@@ -12,8 +12,47 @@ const MODE_FALLBACK = [
   { id: 'mcc', name: 'МЦК', color: '#df1f78' },
   { id: 'mcd', name: 'МЦД', color: '#168b64' }
 ];
+function getMoscowServiceDate() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function isValidServiceDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+async function mapWithConcurrency(items, limit, mapper) {
+  const output = new Array(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(items.length, limit);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= items.length) return;
+      output[index] = await mapper(items[index], index);
+    }
+  }));
+  return output;
+}
+
+function timingSummary(timing) {
+  const first = timing.matches?.[0];
+  const sample = first ? `${first.arrivalTime} → ${first.departureTime}` : '';
+  const count = timing.matchCount ?? timing.matches?.length ?? 0;
+  if (timing.status === 'incomplete') return 'Проверка расписания неполная: достигнут лимит результатов.';
+  if (timing.status === 'estimated') return `Есть совпадения с приблизительным временем (${count}; ${sample}).`;
+  if (timing.status === 'verified') return `Расписание и минимальное время перехода согласуются (${count}; ${sample}).`;
+  return `Время физического перехода не подтверждено (${count}; ${sample}).`;
+}
+
 const INITIAL_SETTINGS = {
   diameter: 300, maxWalk: 300, opacity: 30, leftWidth: 292, rightWidth: 310,
+  serviceDate: getMoscowServiceDate(),
   showLeft: true, showRight: true,
   modes: Object.fromEntries(MODE_FALLBACK.map((mode) => [mode.id, true]))
 };
@@ -68,6 +107,7 @@ export default function App() {
   const graphRef = useRef(null);
   const selectedRoutesRef = useRef(new Map());
   const candidateEdgesRef = useRef({});
+  const connectionRefreshIdRef = useRef(0);
   const rootCandidatesRef = useRef(new Map());
   const [settings, setSettings] = useState(INITIAL_SETTINGS);
   const settingsRef = useRef(settings);
@@ -114,31 +154,147 @@ export default function App() {
   }, []);
 
   const refreshConnections = useCallback(async (currentGraph) => {
-    if (!currentGraph?.nodes.length) { candidateEdgesRef.current = {}; setCandidateEdges({}); return; }
+    const refreshId = ++connectionRefreshIdRef.current;
+    if (!currentGraph?.nodes.length) {
+      candidateEdgesRef.current = {};
+      setCandidateEdges({});
+      return;
+    }
+
     const modeSet = new Set(Object.entries(settingsRef.current.modes).filter(([, enabled]) => enabled).map(([id]) => id));
-    const result = {};
+    const groups = new Map();
+    const patternPairs = new Map();
     const selected = new Set(currentGraph.nodes.map((node) => node.routeId));
-    await Promise.all(currentGraph.nodes.map(async (node) => {
+    const serviceDate = settingsRef.current.serviceDate;
+
+    const routeResults = await mapWithConcurrency(currentGraph.nodes, 4, async (node) => {
       try {
         const response = await api(`/api/routes/${encodeURIComponent(node.routeId)}/connections?maxDistance=${settingsRef.current.maxWalk}`);
-        for (const item of response.connections ?? []) {
-          if (!modeSet.has(item.route.modeId)) continue;
-          const routeId = item.route.routeId;
-          const edge = item.edge;
-          if (!result[routeId]) result[routeId] = { route: item.route, edges: [] };
-          if (!result[routeId].edges.some((existing) => existing.transferId === edge.transferId && existing.sourceRouteId === edge.sourceRouteId)) result[routeId].edges.push(edge);
+        return { node, connections: response.connections ?? [] };
+      } catch (error) {
+        return { node, connections: [], error };
+      }
+    });
+
+    if (refreshId !== connectionRefreshIdRef.current) return;
+
+    for (const { node, connections, error } of routeResults) {
+      if (error) {
+        setNotice(`Не удалось обновить пересадки для ${node.shortName ?? node.routeId}: ${error.message}`);
+        continue;
+      }
+      for (const item of connections) {
+        if (!modeSet.has(item.route.modeId)) continue;
+        const edge = item.edge;
+        if (!edge.sourcePatternId || !edge.targetPatternId) continue;
+        const groupKey = [
+          edge.sourceRouteId, item.route.routeId, edge.fromStopId, edge.toStopId, edge.transferType ?? 'same_stop'
+        ].join('|');
+        if (!groups.has(groupKey)) {
+          groups.set(groupKey, {
+            route: item.route,
+            edge: { ...edge },
+            patternPairs: new Set(),
+            matches: new Map(),
+            truncated: false
+          });
+        }
+        const group = groups.get(groupKey);
+        const pairKey = `${edge.sourcePatternId}|${edge.targetPatternId}`;
+        group.patternPairs.add(pairKey);
+        if (!patternPairs.has(pairKey)) {
+          patternPairs.set(pairKey, {
+            sourcePatternId: edge.sourcePatternId,
+            targetPatternId: edge.targetPatternId,
+            groups: new Set()
+          });
+        }
+        patternPairs.get(pairKey).groups.add(groupKey);
+      }
+    }
+
+    const pairTasks = [...patternPairs.values()];
+    const pairErrors = [];
+    await mapWithConcurrency(pairTasks, 4, async (pair) => {
+      const query = new URLSearchParams({
+        toPatternId: pair.targetPatternId,
+        date: serviceDate,
+        maxWaitSeconds: '3600',
+        maxResults: '500'
+      });
+      try {
+        const response = await api(`/api/patterns/${encodeURIComponent(pair.sourcePatternId)}/scheduled-connections?${query}`);
+        for (const groupKey of pair.groups) {
+          const group = groups.get(groupKey);
+          if (!group) continue;
+          const matchingItems = (response.items ?? []).filter((match) =>
+            match.fromStopId === group.edge.fromStopId &&
+            match.toStopId === group.edge.toStopId &&
+            (match.transferType ?? 'same_stop') === (group.edge.transferType ?? 'same_stop')
+          );
+          for (const match of matchingItems) {
+            const key = `${match.fromTripId}|${match.toTripId}|${match.fromStopId}|${match.toStopId}`;
+            group.matches.set(key, {
+              ...match,
+              fromPatternId: pair.sourcePatternId,
+              toPatternId: pair.targetPatternId
+            });
+          }
+          group.truncated ||= response.truncated === true;
         }
       } catch (error) {
-        setNotice(`Не удалось обновить пересадки для ${node.shortName ?? node.routeId}: ${error.message}`);
+        pairErrors.push(error.message);
+        for (const groupKey of pair.groups) {
+          const group = groups.get(groupKey);
+          if (group) group.error = error.message;
+        }
       }
-    }));
+    });
+
+    if (refreshId !== connectionRefreshIdRef.current) return;
+    if (pairErrors.length) {
+      setNotice(`Не удалось проверить расписание для ${pairErrors.length} сочетаний вариантов движения: ${pairErrors[0]}`);
+    }
+
+    const result = {};
+    for (const group of groups.values()) {
+      const matches = [...group.matches.values()].sort((a, b) =>
+        a.waitSeconds - b.waitSeconds || a.fromTripId.localeCompare(b.fromTripId) || a.toTripId.localeCompare(b.toTripId)
+      );
+      if (!matches.length && !group.truncated) continue;
+      const approximate = matches.some((item) => item.approximate);
+      const transferTimeKnown = matches.length > 0 && matches.every((item) => item.transferTimeKnown);
+      const status = group.truncated ? 'incomplete' : approximate ? 'estimated' : transferTimeKnown ? 'verified' : 'unknown';
+      const edge = {
+        ...group.edge,
+        timing: {
+          serviceDate,
+          status,
+          transferTimeKnown,
+          matchCount: matches.length,
+          matches: matches.slice(0, 5),
+          truncated: group.truncated
+        }
+      };
+      const routeId = group.route.routeId;
+      if (!result[routeId]) result[routeId] = { route: group.route, edges: [] };
+      if (!result[routeId].edges.some((existing) => existing.transferId === edge.transferId && existing.sourceRouteId === edge.sourceRouteId)) {
+        result[routeId].edges.push(edge);
+      }
+    }
+
     // Selected routes can receive another parent (Shift-click), so retain those connections too.
     for (const routeId of Object.keys(result)) if (selected.has(routeId)) result[routeId].selected = true;
     candidateEdgesRef.current = result;
     setCandidateEdges(result);
+    const map = mapRef.current;
+    if (map) {
+      map.getSource('routes')?.setData(buildRouteData(routeDataRef.current, graphRef.current, result, settingsRef.current));
+    }
   }, []);
 
   const setNewOrigin = useCallback((point, label = 'Точка на карте') => {
+    connectionRefreshIdRef.current += 1;
     const nextOrigin = { ...point, label };
     originRef.current = nextOrigin;
     setOrigin(nextOrigin);
@@ -230,7 +386,7 @@ export default function App() {
 
   useEffect(() => {
     if (graphRef.current) void refreshConnections(graphRef.current);
-  }, [settings.maxWalk, settings.modes, refreshConnections]);
+  }, [settings.maxWalk, settings.modes, settings.serviceDate, refreshConnections]);
 
   useEffect(() => {
     if (!origin) return undefined;
@@ -329,6 +485,7 @@ export default function App() {
         const importedSettings = { ...INITIAL_SETTINGS, ...project.settings };
         if (!Number.isInteger(importedSettings.diameter) || importedSettings.diameter < 0 || importedSettings.diameter > 1000 || importedSettings.diameter % 5 !== 0) throw new Error('Некорректный диаметр зоны поиска в проекте.');
         if (!Number.isFinite(importedSettings.maxWalk) || importedSettings.maxWalk < 0 || importedSettings.maxWalk > 1000 || !Number.isFinite(importedSettings.opacity) || importedSettings.opacity < 10 || importedSettings.opacity > 80) throw new Error('Некорректные настройки пересадок или прозрачности.');
+        if (!isValidServiceDate(importedSettings.serviceDate)) throw new Error('Некорректная дата поездки в файле проекта.');
         setSettings(importedSettings); settingsRef.current = importedSettings;
       }
       originRef.current = project.origin ?? null;
@@ -344,6 +501,7 @@ export default function App() {
   };
 
   const clearProject = () => {
+    connectionRefreshIdRef.current += 1;
     commitGraph(null);
     rootCandidatesRef.current = new Map();
     setRootCandidates([]);
@@ -395,9 +553,13 @@ export default function App() {
         </section>
         <section className="setting-section">
           <h3>Пересадки</h3>
-          <div className="setting-value">Максимальный пеший переход <strong>{settings.maxWalk} м</strong></div>
+          <label className="service-date"><span>Дата поездки</span><input type="date" value={settings.serviceDate} onChange={(event) => {
+            if (isValidServiceDate(event.target.value)) changeSettings({ serviceDate: event.target.value });
+          }} /></label>
+          <div className="setting-value">Максимальная дистанция пересадки <strong>{settings.maxWalk} м</strong></div>
           <input type="range" min="0" max="1000" step="10" value={settings.maxWalk} onChange={(event) => changeSettings({ maxWalk: Number(event.target.value) })} />
           <div className="range-labels"><span>0 м</span><span>1000 м</span></div>
+          <p className="hint">Дистанция используется для отбора кандидатов и не является длиной или временем пешеходного маршрута.</p>
           <div className="setting-value mt"><span>Прозрачность доступных маршрутов</span><strong>{settings.opacity}%</strong></div>
           <input type="range" min="10" max="80" step="5" value={settings.opacity} onChange={(event) => changeSettings({ opacity: Number(event.target.value) })} />
         </section>
@@ -432,7 +594,12 @@ export default function App() {
               {index > 0 && <div className="tree-connector" />}
               <div className="tree-node" style={{ '--route-color': node.color || mode?.color || '#64748b' }}>
                 <div className="tree-node-icon">{node.modeId === 'metro' ? 'М' : node.modeId === 'mcd' ? 'D' : node.modeId === 'mcc' ? 'К' : node.shortName?.slice(0, 1) || '•'}</div>
-                <div className="tree-node-content"><strong>{node.shortName ?? node.routeId}</strong><span>{node.longName || mode?.name || node.modeId}</span>{parents.length > 1 && <small>Связей с родителями: {parents.length}</small>}</div>
+                <div className="tree-node-content">
+                  <strong>{node.shortName ?? node.routeId}</strong>
+                  <span>{node.longName || mode?.name || node.modeId}</span>
+                  {parents.length > 1 && <small>Связей с родителями: {parents.length}</small>}
+                  {parents.map((edge) => edge.timing && <small key={`${edge.sourceRouteId}:${edge.transferId}`} className={`transfer-timing ${edge.timing.status}`}>{timingSummary(edge.timing)}</small>)}
+                </div>
                 <button className="remove-node" onClick={() => void selectRoute(node.routeId)} title="Убрать маршрут">×</button>
               </div>
             </div>;
