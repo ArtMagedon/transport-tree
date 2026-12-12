@@ -29,6 +29,10 @@ timetable="$(curl --fail --silent --show-error \
   "$API_BASE/api/patterns/CI-P1/trips?date=2026-12-12")"
 printf '%s' "$timetable" | jq -e '.items | length == 1 and .[0].tripId == "CI-T1" and (.[0].stopTimes | length == 2)' >/dev/null
 
+scheduled_connections="$(curl --fail --silent --show-error \
+  "$API_BASE/api/patterns/CI-P1/scheduled-connections?toPatternId=CI-P2&date=2026-12-12")"
+printf '%s' "$scheduled_connections" | jq -e '.items | length == 1 and .[0].fromTripId == "CI-T1" and .[0].toTripId == "CI-T2" and .[0].timingStatus == "schedule_match_transfer_time_unknown"' >/dev/null
+
 web_html="$(curl --fail --silent --show-error "$WEB_BASE/")"
 printf '%s' "$web_html" | grep -q 'Transport Tree'
 printf '%s\n' 'PostGIS/API/Web integration smoke test: PASS'
