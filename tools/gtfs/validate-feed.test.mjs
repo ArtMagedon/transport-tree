@@ -243,3 +243,17 @@ test("minimum-time transfers require a non-negative min_transfer_time", async (t
   assert.equal(report.ok, false);
   assert.ok(report.errors.some((message) => message.includes("requires min_transfer_time")));
 });
+
+
+test("exact GTFS timepoints require both times and endpoint arrival times", async (t) => {
+  const directory = await makeFeed(t, {
+    "stop_times.txt": [
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,timepoint",
+      "T1,08:00:00,,S1,1,1",
+      "T1,08:10:00,08:10:00,S2,2,1"
+    ].join("\n") + "\n"
+  });
+  const report = await validateGtfsDirectory(directory);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some((message) => message.includes("requires both times for an exact timepoint")));
+});
