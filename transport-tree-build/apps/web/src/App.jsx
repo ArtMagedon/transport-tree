@@ -618,7 +618,7 @@ export default function App() {
             </div>;
           })}
         </div> : <div className="empty-tree"><div className="empty-icon">⌘</div><strong>Дерево пока пустое</strong><p>Выберите начальный маршрут в зоне поиска. Затем карта покажет маршруты, доступные через пересадки.</p></div>}
-        <div className="tree-help"><span className="legend-line selected"></span>Выбранный маршрут<span className="legend-line available"></span>Доступен для пересадки<span className="legend-line normal"></span>Остальные маршруты</div>
+        <div className="tree-help"><span className="legend-line selected"></span>Выбранный маршрут<span className="legend-line available"></span>Кандидат по расписанию<span className="legend-line normal"></span>Остальные маршруты</div>
         <div className="panel-footer">Shift + нажатие по выбранному маршруту — добавить альтернативную родительскую связь.</div>
       </aside>}
       {!settings.showRight && <button className="floating-panel-toggle right-toggle" onClick={() => changeSettings({ showRight: true })}>‹ Дерево</button>}
