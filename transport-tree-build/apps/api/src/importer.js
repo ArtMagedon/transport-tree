@@ -99,7 +99,7 @@ export function validateDataset(dataset) {
 
   const tripStopKeys = new Set();
   const tripStopCounts = new Map();
-  const gtfsTimePattern = /^\\d{1,}:[0-5]\\d:[0-5]\\d$/;
+  const gtfsTimePattern = /^\d{1,}:[0-5]\d:[0-5]\d$/;
   for (const item of tripStopTimes) {
     if (!tripIds.has(item?.tripId) || !stopIds.has(item?.stopId) || !Number.isInteger(item?.sequence) || item.sequence < 0) {
       errors.push('Запись tripStopTimes содержит неизвестный tripId/stopId или некорректный sequence.');
