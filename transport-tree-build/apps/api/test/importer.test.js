@@ -90,8 +90,8 @@ test('validates individual trip references, times and stop sequences', () => {
   dataset.routeStops.push({ patternId: 'p1', stopId: 's2', sequence: 1 });
   dataset.trips = [{ id: 'trip-1', routeId: 'r1', patternId: 'p1', serviceId: 'WEEKDAY', startTime: '24:00:00', endTime: '24:10:00' }];
   dataset.tripStopTimes = [
-    { tripId: 'trip-1', stopId: 's1', sequence: 0, departureTime: '24:00:00' },
-    { tripId: 'trip-1', stopId: 's2', sequence: 1, arrivalTime: '24:10:00' }
+    { tripId: 'trip-1', stopId: 's1', sequence: 0, arrivalTime: '24:00:00', departureTime: '24:00:00' },
+    { tripId: 'trip-1', stopId: 's2', sequence: 1, arrivalTime: '24:10:00', departureTime: '24:10:00' }
   ];
   assert.deepEqual(validateDataset(dataset), { valid: true, errors: [] });
 });
