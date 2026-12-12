@@ -154,8 +154,8 @@ function validLineGeometry(geometry) {
     position[0] >= -180 && position[0] <= 180 && position[1] >= -90 && position[1] <= 90));
 }
 
-export async function importDataset(database, dataset) {
-  const validation = validateDataset(dataset);
+export async function importDataset(database, dataset, options = {}) {
+  const validation = validateDataset(dataset, options);
   if (!validation.valid) {
     const error = new Error('Проверка набора данных не пройдена.');
     error.statusCode = 400;
