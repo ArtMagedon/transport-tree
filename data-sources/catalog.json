@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-12-12",
+  "importPolicy": {
+    "description": "A source is import-eligible only when official authority, a verified reuse licence, machine-readable data and all fields required for spatial and timetable analysis are demonstrated.",
+    "requiredCoverage": [
+      "routeGeometry",
+      "stopCoordinates",
+      "routeStopSequence",
+      "tripSchedules",
+      "serviceCalendar"
+    ]
+  },
+  "sources": [
+    {
+      "id": "moscow-route-register-2026-11-27",
+      "authority": "official",
+      "publisher": "Департамент транспорта и развития дорожно-транспортной инфраструктуры города Москвы",
+      "title": "Реестр сведений о маршрутах регулярных перевозок наземным городским пассажирским транспортом Москвы и Московской области",
+      "url": "https://www.mos.ru/upload/documents/files/3694/d_3322587275.pdf",
+      "evidenceUrl": "https://www.mos.ru/upload/documents/files/3694/d_3322587275.pdf",
+      "format": "PDF",
+      "documentDate": "2026-11-27",
+      "reviewedAt": "2026-12-12",
+      "structuredDataStatus": "no",
+      "coverage": {
+        "routeIdentifiers": true,
+        "routeNames": true,
+        "stopNames": true,
+        "directionDescriptions": true,
+        "routeGeometry": false,
+        "stopCoordinates": false,
+        "routeStopSequence": false,
+        "tripSchedules": false,
+        "serviceCalendar": false
+      },
+      "licence": {
+        "status": "not_stated",
+        "name": null,
+        "note": "В проверенной публикации не обнаружено явно указанной лицензии или условий массового повторного использования."
+      },
+      "import": {
+        "status": "blocked",
+        "reason": "Реестр является официальным правовым/справочным источником, но PDF не предоставляет полный машиночитаемый набор геометрий, координат остановок, последовательностей поездок и расписаний; условия повторного использования также требуют отдельного подтверждения."
+      }
+    },
+    {
+      "id": "moscow-transport-schedule-portal",
+      "authority": "official",
+      "publisher": "Единый транспортный портал Москвы",
+      "title": "Расписания и схемы движения городского наземного транспорта",
+      "url": "https://transport.mos.ru/transport/schedule",
+      "format": "web page",
+      "reviewedAt": "2026-12-12",
+      "structuredDataStatus": "unconfirmed",
+      "coverage": {
+        "routeNames": true,
+        "stopNames": true,
+        "timetableIntervals": true,
+        "routeGeometry": "unconfirmed",
+        "stopCoordinates": "unconfirmed",
+        "routeStopSequence": "unconfirmed",
+        "tripSchedules": "unconfirmed",
+        "serviceCalendar": "unconfirmed"
+      },
+      "licence": {
+        "status": "not_stated",
+        "name": null,
+        "note": "Публичная доступность страницы не подтверждает лицензию на извлечение и повторное использование данных."
+      },
+      "import": {
+        "status": "blocked",
+        "reason": "Портал отображает расписания и схемы, однако в ходе проверки не подтверждён документированный общедоступный машиночитаемый GTFS/API-feed и его условия использования."
+      }
+    },
+    {
+      "id": "moscow-open-data-historical-transit-snapshots",
+      "authority": "official",
+      "publisher": "Портал открытых данных Правительства Москвы (data.mos.ru)",
+      "title": "Исторические наборы остановок и маршрутов наземного транспорта",
+      "url": "https://data.mos.ru/",
+      "evidenceUrl": "https://data.apicrafter.ru/packages/datamos-ostanovkingpt",
+      "format": "JSONL/CSV snapshots (metadata observed in a third-party catalogue)",
+      "lastKnownUpdate": "2021-10-23",
+      "reviewedAt": "2026-12-12",
+      "structuredDataStatus": "yes",
+      "coverage": {
+        "routeIdentifiers": true,
+        "routeNames": true,
+        "stopNames": true,
+        "stopCoordinates": true,
+        "routeGeometry": "unconfirmed",
+        "routeStopSequence": "unconfirmed",
+        "tripSchedules": false,
+        "serviceCalendar": false
+      },
+      "licence": {
+        "status": "unverified",
+        "name": null,
+        "candidateName": "CC-BY-SA (reported by a third-party catalogue; not verified against the current official dataset terms)",
+        "note": "The observed update date and licence label come from a third-party metadata mirror, not a current verification of the official portal record."
+      },
+      "import": {
+        "status": "blocked",
+        "reason": "Наборы устарели: независимый каталог метаданных указывает дату последнего обновления 23.10.2021. Условия лицензии и текущий статус выгрузки необходимо подтвердить непосредственно на data.mos.ru."
+      }
+    },
+    {
+      "id": "busmaps-moscow-corrected-gtfs-2026-12-04",
+      "authority": "third_party",
+      "publisher": "BusMaps",
+      "title": "moscow-official — corrected GTFS dataset",
+      "url": "https://busmaps.com/en/russia/open-data-portal-moscow/moscow-official",
+      "format": "GTFS ZIP (third-party corrected dataset)",
+      "lastKnownUpdate": "2026-12-04",
+      "reviewedAt": "2026-12-12",
+      "structuredDataStatus": "yes",
+      "coverage": {
+        "routeIdentifiers": true,
+        "routeNames": true,
+        "stopNames": true,
+        "stopCoordinates": true,
+        "routeGeometry": true,
+        "routeStopSequence": true,
+        "tripSchedules": true,
+        "serviceCalendar": true
+      },
+      "licence": {
+        "status": "unverified",
+        "name": null,
+        "note": "Публичная страница описывает услугу получения набора; свободная лицензия на скачивание и повторное использование не подтверждена."
+      },
+      "import": {
+        "status": "reference_only",
+        "reason": "Набор опубликован сторонним поставщиком и не является подтверждённой официальной публикацией Москвы. Допускается только как исследовательский ориентир для проверки структуры и полноты; не использовать как данные проекта."
+      }
+    }
+  ]
+}

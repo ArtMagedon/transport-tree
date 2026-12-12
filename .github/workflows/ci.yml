@@ -28,6 +28,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Validate official data-source catalog
+        run: |
+          node tools/data-sources/validate-catalog.mjs
+          node --test tools/data-sources/validate-catalog.test.mjs
       - name: Install dependencies
         working-directory: transport-tree-build
         run: npm install
