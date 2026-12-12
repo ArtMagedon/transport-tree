@@ -201,30 +201,114 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
 
 export function schedulesOverlap(calendarA, startA, endA, calendarB, startB, endB) {
   const dayIndexes = { mon: 0, tue: 1, wed: 2, thu: 3, fri: 4, sat: 5, sun: 6 };
-  const days = (calendar) => {
-    if (!Array.isArray(calendar?.days) || calendar.days.length === 0) return [0, 1, 2, 3, 4, 5, 6];
-    return calendar.days.map((day) => dayIndexes[String(day).toLowerCase()]).filter((day) => Number.isInteger(day));
+  const allDays = [0, 1, 2, 3, 4, 5, 6];
+  const parseTime = (value, fallback) => {
+    if (!value || !/^\d{1,}:[0-5]\d(?::[0-5]\d)?$/.test(value)) return fallback;
+    const [hour, minute, second = 0] = value.split(":").map(Number);
+    return hour * 3600 + minute * 60 + second;
   };
-  const parse = (value, fallback) => {
-    if (!value || !/^\d{1,2}:\d{2}(:\d{2})?$/.test(value)) return fallback;
-    const [hour, minute] = value.split(':').map(Number);
-    if (minute > 59) return fallback;
-    return hour * 60 + minute;
+  const daysFor = (calendar) => {
+    if (!Array.isArray(calendar?.days)) return allDays;
+    return calendar.days.map((day) => dayIndexes[String(day).toLowerCase()]).filter(Number.isInteger);
   };
-  const makeWindows = (calendar, start, end) => {
-    const begin = parse(start, 0);
-    let finish = parse(end, 24 * 60);
-    if (finish < begin) finish += 24 * 60;
-    const week = 7 * 24 * 60;
-    return days(calendar).flatMap((day) => {
-      const a = day * 24 * 60 + begin;
-      const b = day * 24 * 60 + finish;
-      return [[a - week, b - week], [a, b], [a + week, b + week]];
+  const parseDate = (value) => {
+    if (typeof value !== "string") return null;
+    const normalized = /^\d{8}$/.test(value)
+      ? value.slice(0, 4) + "-" + value.slice(4, 6) + "-" + value.slice(6, 8)
+      : value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return null;
+    const date = new Date(normalized + "T00:00:00Z");
+    return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== normalized ? null : date;
+  };
+  const isoDate = (date) => date.toISOString().slice(0, 10);
+  const addDays = (date, amount) => new Date(date.getTime() + amount * 86400000);
+  const activeOn = (calendar, date) => {
+    if (!calendar || typeof calendar !== "object") return true;
+    const key = isoDate(date);
+    const added = new Set((calendar.addedDates ?? []).map((value) => {
+      const parsed = parseDate(value);
+      return parsed ? isoDate(parsed) : null;
+    }).filter(Boolean));
+    const removed = new Set((calendar.removedDates ?? []).map((value) => {
+      const parsed = parseDate(value);
+      return parsed ? isoDate(parsed) : null;
+    }).filter(Boolean));
+    if (added.has(key)) return true;
+    if (removed.has(key)) return false;
+    const start = parseDate(calendar.startDate);
+    const end = parseDate(calendar.endDate);
+    if (start && date < start) return false;
+    if (end && date > end) return false;
+    return daysFor(calendar).includes(date.getUTCDay());
+  };
+  const dateMetadata = (calendar) => Boolean(
+    parseDate(calendar?.startDate) || parseDate(calendar?.endDate) ||
+    (Array.isArray(calendar?.addedDates) && calendar.addedDates.length) ||
+    (Array.isArray(calendar?.removedDates) && calendar.removedDates.length)
+  );
+  const begin = parseTime(startA, 0);
+  let finish = parseTime(endA, 24 * 3600);
+  if (finish < begin) finish += 24 * 3600;
+  const beginB = parseTime(startB, 0);
+  let finishB = parseTime(endB, 24 * 3600);
+  if (finishB < beginB) finishB += 24 * 3600;
+
+  if (!dateMetadata(calendarA) && !dateMetadata(calendarB)) {
+    const makeWeeklyWindows = (calendar, from, to) => daysFor(calendar).flatMap((day) => {
+      const start = day * 86400 + from;
+      const end = day * 86400 + to;
+      const week = 7 * 86400;
+      return [[start - week, end - week], [start, end], [start + week, end + week]];
     });
+    const windowsA = makeWeeklyWindows(calendarA, begin, finish);
+    const windowsB = makeWeeklyWindows(calendarB, beginB, finishB);
+    return windowsA.some(([aStart, aEnd]) =>
+      windowsB.some(([bStart, bEnd]) => Math.max(aStart, bStart) < Math.min(aEnd, bEnd))
+    );
+  }
+
+  const calendars = [calendarA, calendarB];
+  const explicitStarts = [];
+  const explicitEnds = [];
+  for (const calendar of calendars) {
+    const startDate = parseDate(calendar?.startDate);
+    const endDate = parseDate(calendar?.endDate);
+    if (startDate) explicitStarts.push(startDate);
+    if (endDate) explicitEnds.push(endDate);
+    for (const value of [...(calendar?.addedDates ?? []), ...(calendar?.removedDates ?? [])]) {
+      const date = parseDate(value);
+      if (date) {
+        explicitStarts.push(date);
+        explicitEnds.push(date);
+      }
+    }
+  }
+  if (explicitStarts.length === 0 || explicitEnds.length === 0) return false;
+  const earliest = new Date(Math.min(...explicitStarts.map((date) => date.getTime())));
+  const latest = new Date(Math.max(...explicitEnds.map((date) => date.getTime())));
+  const firstDay = addDays(earliest, -5);
+  const lastDay = addDays(latest, 5);
+  const windowsFor = (calendar, from, to) => {
+    const windows = [];
+    for (let date = firstDay; date <= lastDay; date = addDays(date, 1)) {
+      if (!activeOn(calendar, date)) continue;
+      const dayStart = Math.floor(date.getTime() / 1000);
+      windows.push([dayStart + from, dayStart + to]);
+    }
+    return windows;
   };
-  const windowsA = makeWindows(calendarA, startA, endA);
-  const windowsB = makeWindows(calendarB, startB, endB);
-  return windowsA.some(([aStart, aEnd]) => windowsB.some(([bStart, bEnd]) => Math.max(aStart, bStart) < Math.min(aEnd, bEnd)));
+  const windowsA = windowsFor(calendarA, begin, finish).sort((a, b) => a[0] - b[0]);
+  const windowsB = windowsFor(calendarB, beginB, finishB).sort((a, b) => a[0] - b[0]);
+  let indexA = 0;
+  let indexB = 0;
+  while (indexA < windowsA.length && indexB < windowsB.length) {
+    const a = windowsA[indexA];
+    const b = windowsB[indexB];
+    if (Math.max(a[0], b[0]) < Math.min(a[1], b[1])) return true;
+    if (a[1] <= b[1]) indexA += 1;
+    else indexB += 1;
+  }
+  return false;
 }
 
 async function readJson(request, maxBytes) {
