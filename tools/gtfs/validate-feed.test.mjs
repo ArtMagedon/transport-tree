@@ -116,19 +116,19 @@ test("physical row order does not affect stop and shape sequence validity", asyn
     "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
     "T1,08:10:00,08:10:00,S2,2",
     "T1,08:00:00,08:00:00,S1,1"
-  ].join("\\n") + "\\n";
+  ].join("\n") + "\n";
   const reversedShapes = [
     "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence",
     "SH1,55.7600,37.6200,2",
     "SH1,55.7500,37.6100,1"
-  ].join("\\n") + "\\n";
+  ].join("\n") + "\n";
   const directory = await makeFeed(t, {
     "stop_times.txt": reversedStops,
     "shapes.txt": reversedShapes
   });
   const report = await validateGtfsDirectory(directory);
-  assert.equal(report.ok, true, report.errors.join("\\n"));
-  assert.equal(report.readyForTransportTreeMap, true, report.warnings.join("\\n"));
+  assert.equal(report.ok, true, report.errors.join("\n"));
+  assert.equal(report.readyForTransportTreeMap, true, report.warnings.join("\n"));
 });
 
 test("duplicate stop and shape sequence keys are rejected", async (t) => {
@@ -137,12 +137,12 @@ test("duplicate stop and shape sequence keys are rejected", async (t) => {
       "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
       "T1,08:00:00,08:00:00,S1,1",
       "T1,08:10:00,08:10:00,S2,1"
-    ].join("\\n") + "\\n",
+    ].join("\n") + "\n",
     "shapes.txt": [
       "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence",
       "SH1,55.7500,37.6100,1",
       "SH1,55.7600,37.6200,1"
-    ].join("\\n") + "\\n"
+    ].join("\n") + "\n"
   });
   const report = await validateGtfsDirectory(directory);
   assert.equal(report.ok, false);
@@ -156,7 +156,7 @@ test("invalid non-empty time values are rejected independently", async (t) => {
       "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
       "T1,not-a-time,08:00:00,S1,1",
       "T1,08:10:00,not-a-time,S2,2"
-    ].join("\\n") + "\\n"
+    ].join("\n") + "\n"
   });
   const report = await validateGtfsDirectory(directory);
   assert.equal(report.ok, false);
