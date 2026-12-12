@@ -150,7 +150,7 @@ function hasCycle(graph) {
 
 
 function parseScheduleSeconds(value) {
-  if (typeof value !== 'string' || !/^\\d{1,}:[0-5]\\d:[0-5]\\d$/.test(value)) return null;
+  if (typeof value !== 'string' || !/^\d{1,}:[0-5]\d:[0-5]\d$/.test(value)) return null;
   const [hours, minutes, seconds] = value.split(':').map(Number);
   return hours * 3600 + minutes * 60 + seconds;
 }
