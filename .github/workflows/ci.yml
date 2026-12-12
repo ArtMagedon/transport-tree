@@ -10,8 +10,16 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Download repository snapshot
+        env:
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_SHA: ${{ github.sha }}
+        run: |
+          curl --fail --location --silent --show-error \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GH_REPOSITORY}/tarball/${GH_SHA}" \
+            --output repository.tar.gz
+          tar -xzf repository.tar.gz --strip-components=1
       - name: Restore project source
         run: sh restore-source.sh
       - name: Setup Node.js
