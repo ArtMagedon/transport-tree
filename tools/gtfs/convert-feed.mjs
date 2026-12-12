@@ -60,6 +60,7 @@ function requireApprovedSource(catalog, sourceId) {
   try {
     sourceUrl = new URL(record.url);
     if (sourceUrl.protocol !== "https:") reasons.push("URL источника должен использовать HTTPS");
+    if (!/(^|\\.)mos\\.ru$/i.test(sourceUrl.hostname)) reasons.push("URL официального источника должен относиться к домену mos.ru");
   } catch {
     reasons.push("URL первоисточника некорректен");
   }
@@ -168,7 +169,7 @@ function serviceRange(calendar) {
 export async function convertGtfsDirectory(directory, options = {}) {
   const { catalog, sourceId, modeMap: rawModeMap = {} } = options;
   if (!sourceId) throw new Error("Необходимо указать sourceId из каталога официальных источников.");
-  const source = requireApprovedSource(catalog, sourceId);
+  const approvedSource = requireApprovedSource(catalog, sourceId);
   const modeMap = normalizeModeMap(rawModeMap);
 
   const report = await validateGtfsDirectory(directory);
@@ -189,6 +190,14 @@ export async function convertGtfsDirectory(directory, options = {}) {
       readTable(directory, "transfers.txt", true)
     ]);
 
+  const agencyTimeZones = [...new Set(agencies.map((agency) => agency.agency_timezone).filter(Boolean))];
+  if (agencyTimeZones.length !== 1) {
+    throw new Error("Для конвертации требуется единая часовая зона agency_timezone; получено: " + (agencyTimeZones.join(", ") || "значение отсутствует") + ".");
+  }
+  const source = {
+    ...approvedSource,
+    metadata: { ...approvedSource.metadata, agencyTimezone: agencyTimeZones[0] }
+  };
   const agencyById = new Map(agencies.filter((agency) => agency.agency_id).map((agency) => [agency.agency_id, agency]));
   const defaultAgency = agencies.length === 1 ? agencies[0] : null;
   const stopByExternalId = new Map(stopRows.map((stop) => [stop.stop_id, stop]));
@@ -288,7 +297,6 @@ export async function convertGtfsDirectory(directory, options = {}) {
     };
   });
 
-  const tripsById = new Map(tripRows.map((trip) => [trip.trip_id, trip]));
   const timesByTrip = new Map();
   for (const row of stopTimeRows) {
     const rows = timesByTrip.get(row.trip_id) ?? [];
@@ -341,7 +349,6 @@ export async function convertGtfsDirectory(directory, options = {}) {
 
   const patterns = [];
   const routeStops = [];
-  const tripsByRoute = new Map();
   for (const group of patternGroups.values()) {
     const calendar = calendars.get(group.serviceId);
     if (!calendar) throw new Error("Для service_id=" + group.serviceId + " отсутствует календарь обслуживания.");
@@ -376,12 +383,9 @@ export async function convertGtfsDirectory(directory, options = {}) {
     group.stopIds.forEach((stopId, index) => {
       routeStops.push({ patternId, stopId, sequence: index });
     });
-    const list = tripsByRoute.get(group.routeId) ?? [];
-    list.push(...group.trips);
-    tripsByRoute.set(group.routeId, list);
   }
 
-  const warnings = [];
+  const warnings = [...report.warnings];
   const transfers = [];
   for (const transfer of transferRows) {
     const from = stopsByExternalId.get(transfer.from_stop_id);
