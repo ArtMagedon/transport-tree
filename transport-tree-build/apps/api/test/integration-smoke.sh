@@ -12,7 +12,7 @@ import_result="$(curl --fail --silent --show-error \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H 'Content-Type: application/json' \
   --data-binary @apps/api/test/fixtures/ci-dataset.json)"
-printf '%s' "$import_result" | jq -e '.counts.routes == 2 and .counts.stops == 3 and .counts.patterns == 2 and .counts.trips == 2 and .counts.tripStopTimes == 4' >/dev/null
+printf '%s' "$import_result" | jq -e '.counts.routes == 2 and .counts.stops == 4 and .counts.patterns == 2 and .counts.trips == 2 and .counts.tripStopTimes == 4 and .counts.transfers == 1' >/dev/null
 
 nearby="$(curl --fail --silent --show-error \
   "$API_BASE/api/stops/nearby?lon=37.6173&lat=55.7558&radius=150")"
@@ -31,7 +31,7 @@ printf '%s' "$timetable" | jq -e '.items | length == 1 and .[0].tripId == "CI-T1
 
 scheduled_connections="$(curl --fail --silent --show-error \
   "$API_BASE/api/patterns/CI-P1/scheduled-connections?toPatternId=CI-P2&date=2026-12-12")"
-printf '%s' "$scheduled_connections" | jq -e '.items | length == 1 and .[0].fromTripId == "CI-T1" and .[0].toTripId == "CI-T2" and .[0].timingStatus == "schedule_match_transfer_time_unknown"' >/dev/null
+printf '%s' "$scheduled_connections" | jq -e '.items | length == 1 and .[0].fromTripId == "CI-T1" and .[0].toTripId == "CI-T2" and .[0].transferType == "minimum_time" and .[0].requiredTransferSeconds == 120 and .[0].connectionSlackSeconds == 0 and .[0].transferTimeKnown == true' >/dev/null
 
 web_html="$(curl --fail --silent --show-error "$WEB_BASE/")"
 printf '%s' "$web_html" | grep -q 'Transport Tree'
