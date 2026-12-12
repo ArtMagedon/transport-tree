@@ -70,17 +70,21 @@ test('rejects invalid trip references, duplicate trip stop sequences and malform
   const dataset = validDataset();
   dataset.trips = [
     { id: 't1', patternId: 'missing-pattern', externalId: 'T1', serviceId: 'weekday' },
-    { id: 't2', patternId: 'p1', externalId: 'T2', serviceId: 'weekday' }
+    { id: 't2', patternId: 'p1', externalId: 'T2', serviceId: 'weekday' },
+    { id: 't3', patternId: 'p1', externalId: 'T2', serviceId: 'weekday' }
   ];
   dataset.tripStopTimes = [
     { tripId: 't2', stopId: 's1', sequence: 1, arrivalTime: 'not-a-time' },
-    { tripId: 't2', stopId: 's1', sequence: 1, departureTime: '06:00:00' }
+    { tripId: 't2', stopId: 's1', sequence: 1, departureTime: '06:00:00' },
+    { tripId: 't3', stopId: 's1', sequence: 1, arrivalTime: '06:00:00' },
+    { tripId: 't3', stopId: 's1', sequence: 2, arrivalTime: '06:10:00' }
   ];
   const result = validateDataset(dataset);
   assert.equal(result.valid, false);
   assert.ok(result.errors.some((error) => error.includes('ссылаться на существующий pattern')));
   assert.ok(result.errors.some((error) => error.includes('некорректное время')));
   assert.ok(result.errors.some((error) => error.includes('Дублируется позиция')));
+  assert.ok(result.errors.some((error) => error.includes('Дублируется внешний GTFS trip_id')));
 });
 
 test('requires explicitly confirmed official source metadata and fixed surface mode colors', () => {
