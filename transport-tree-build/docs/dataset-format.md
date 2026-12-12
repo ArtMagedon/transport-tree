@@ -33,10 +33,10 @@
     "longName": "Название", "modeId": "bus", "operator": "Перевозчик", "officialColor": "#1d9a64",
     "activeFrom": "2026-01-01", "activeTo": null, "metadata": {}
   }],
-  "stops": [{
-    "id": "stable-stop-id", "name": "Название остановки", "lon": 37.6, "lat": 55.7,
-    "parentStationId": null, "metadata": {}
-  }],
+  "stops": [
+    { "id": "stable-stop-id-1", "name": "Начальная остановка", "lon": 37.6, "lat": 55.7, "parentStationId": null, "metadata": {} },
+    { "id": "stable-stop-id-2", "name": "Конечная остановка", "lon": 37.7, "lat": 55.8, "parentStationId": null, "metadata": {} }
+  ],
   "patterns": [{
     "id": "stable-pattern-id", "routeId": "stable-route-id", "direction": "Прямое",
     "geometry": { "type": "LineString", "coordinates": [[37.6,55.7],[37.7,55.8]] },
@@ -44,7 +44,8 @@
     "serviceStart": "05:30:00", "serviceEnd": "00:30:00", "metadata": {}
   }],
   "routeStops": [
-    { "patternId": "stable-pattern-id", "stopId": "stable-stop-id", "sequence": 0 }
+    { "patternId": "stable-pattern-id", "stopId": "stable-stop-id-1", "sequence": 0 },
+    { "patternId": "stable-pattern-id", "stopId": "stable-stop-id-2", "sequence": 1 }
   ],
   "trips": [{
     "id": "stable-trip-id", "patternId": "stable-pattern-id",
@@ -55,10 +56,14 @@
     "wheelchairAccessible": 0, "bikesAllowed": 0, "metadata": {}
   }],
   "tripStopTimes": [
-    { "tripId": "stable-trip-id", "stopId": "stable-stop-id", "sequence": 1,
+    { "tripId": "stable-trip-id", "stopId": "stable-stop-id-1", "sequence": 1,
       "arrivalTime": "05:30:00", "departureTime": "05:31:00",
       "pickupType": 0, "dropOffType": 0, "timepoint": true,
-      "shapeDistTraveled": null, "metadata": {} }
+      "shapeDistTraveled": 0, "metadata": {} },
+    { "tripId": "stable-trip-id", "stopId": "stable-stop-id-2", "sequence": 2,
+      "arrivalTime": "06:20:00", "departureTime": "06:20:00",
+      "pickupType": 0, "dropOffType": 0, "timepoint": true,
+      "shapeDistTraveled": 1200, "metadata": {} }
   ],
   "transfers": []
 }
