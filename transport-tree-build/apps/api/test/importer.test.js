@@ -40,6 +40,7 @@ test('imports arrays with batched SQL statements in one transaction', async () =
   const database = { connect: async () => client, query: async () => ({ rows: [] }) };
   const dataset = validDataset();
   dataset.stops.push({ id: 's2', name: 'Stop 2', lon: 37.61, lat: 55.71 });
+  dataset.routeStops.push({ patternId: 'p1', stopId: 's2', sequence: 1 });
   dataset.transfers.push({ id: 'walk-1', fromStopId: 's1', toStopId: 's2', distanceM: 120 });
   dataset.trips = [{ id: 'trip-1', routeId: 'r1', patternId: 'p1', serviceId: 'WEEKDAY', startTime: '24:00:00', endTime: '24:10:00' }];
   dataset.tripStopTimes = [
@@ -86,6 +87,7 @@ test('rejects duplicate route-stop sequence entries and malformed line geometry'
 test('validates individual trip references, times and stop sequences', () => {
   const dataset = validDataset();
   dataset.stops.push({ id: 's2', name: 'Stop 2', lon: 37.61, lat: 55.71 });
+  dataset.routeStops.push({ patternId: 'p1', stopId: 's2', sequence: 1 });
   dataset.trips = [{ id: 'trip-1', routeId: 'r1', patternId: 'p1', serviceId: 'WEEKDAY', startTime: '24:00:00', endTime: '24:10:00' }];
   dataset.tripStopTimes = [
     { tripId: 'trip-1', stopId: 's1', sequence: 0, departureTime: '24:00:00' },
@@ -97,6 +99,7 @@ test('validates individual trip references, times and stop sequences', () => {
 test('rejects duplicate or broken trip stop-time references and malformed timepoint values', () => {
   const dataset = validDataset();
   dataset.stops.push({ id: 's2', name: 'Stop 2', lon: 37.61, lat: 55.71 });
+  dataset.routeStops.push({ patternId: 'p1', stopId: 's2', sequence: 1 });
   dataset.trips = [{ id: 'trip-1', routeId: 'r1', patternId: 'p1', serviceId: 'WEEKDAY' }];
   dataset.tripStopTimes = [
     { tripId: 'trip-1', stopId: 's1', sequence: 0, departureTime: '08:00:00' },
