@@ -77,11 +77,14 @@ export function validateDataset(dataset, { allowTestDatasets = false } = {}) {
       routeStopKeys.add(key);
     }
   }
-  const trips = dataset.trips ?? [];
-  const tripStopTimes = dataset.tripStopTimes ?? [];
-  const patternById = new Map(dataset.patterns.map((pattern) => [pattern.id, pattern]));
+  const trips = Array.isArray(dataset.trips) ? dataset.trips : [];
+  const tripStopTimes = Array.isArray(dataset.tripStopTimes) ? dataset.tripStopTimes : [];
+  const patternById = new Map(dataset.patterns
+    .filter((pattern) => pattern && typeof pattern === 'object')
+    .map((pattern) => [pattern.id, pattern]));
   const routeStopsByPattern = new Map();
   for (const routeStop of dataset.routeStops) {
+    if (!routeStop || !patternIds.has(routeStop.patternId)) continue;
     const rows = routeStopsByPattern.get(routeStop.patternId) ?? [];
     rows.push(routeStop);
     routeStopsByPattern.set(routeStop.patternId, rows);
