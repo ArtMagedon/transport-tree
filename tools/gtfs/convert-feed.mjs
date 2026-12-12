@@ -194,6 +194,9 @@ export async function convertGtfsDirectory(directory, options = {}) {
   if (agencyTimeZones.length !== 1) {
     throw new Error("Для конвертации требуется единая часовая зона agency_timezone; получено: " + (agencyTimeZones.join(", ") || "значение отсутствует") + ".");
   }
+  if (agencyTimeZones[0] !== "Europe/Moscow") {
+    throw new Error("Для данных транспортной сети Москвы требуется agency_timezone=Europe/Moscow; получено: " + agencyTimeZones[0] + ".");
+  }
   const source = {
     ...approvedSource,
     metadata: { ...approvedSource.metadata, agencyTimezone: agencyTimeZones[0] }
