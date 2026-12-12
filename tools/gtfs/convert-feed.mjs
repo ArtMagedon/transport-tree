@@ -60,7 +60,7 @@ function requireApprovedSource(catalog, sourceId) {
   try {
     sourceUrl = new URL(record.url);
     if (sourceUrl.protocol !== "https:") reasons.push("URL источника должен использовать HTTPS");
-    if (!/(^|\\.)mos\\.ru$/i.test(sourceUrl.hostname)) reasons.push("URL официального источника должен относиться к домену mos.ru");
+    if (!/(^|\.)mos\.ru$/i.test(sourceUrl.hostname)) reasons.push("URL официального источника должен относиться к домену mos.ru");
   } catch {
     reasons.push("URL первоисточника некорректен");
   }
