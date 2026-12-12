@@ -32,6 +32,7 @@ jobs:
         run: |
           node tools/data-sources/validate-catalog.mjs
           node --test tools/data-sources/validate-catalog.test.mjs
+          node --test tools/gtfs/validate-feed.test.mjs
       - name: Install dependencies
         working-directory: transport-tree-build
         run: npm install
