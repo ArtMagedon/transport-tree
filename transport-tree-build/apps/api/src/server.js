@@ -239,7 +239,7 @@ export function schedulesOverlap(calendarA, startA, endA, calendarB, startB, end
     const end = parseDate(calendar.endDate);
     if (start && date < start) return false;
     if (end && date > end) return false;
-    return daysFor(calendar).includes(date.getUTCDay());
+    return daysFor(calendar).includes((date.getUTCDay() + 6) % 7);
   };
   const dateMetadata = (calendar) => Boolean(
     parseDate(calendar?.startDate) || parseDate(calendar?.endDate) ||
