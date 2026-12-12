@@ -106,3 +106,20 @@ test('rejects duplicate or broken trip stop-time references and malformed timepo
   assert.equal(result.valid, false);
   assert.ok(result.errors.some((error) => error.includes('неизвестный tripId')));
 });
+
+
+test('blocks synthetic fixtures by default and allows them only by explicit opt-in', () => {
+  const dataset = validDataset();
+  dataset.source.official = false;
+  dataset.source.metadata = { testFixture: true };
+  const denied = validateDataset(dataset);
+  assert.equal(denied.valid, false);
+  assert.ok(denied.errors.some((error) => error.includes('ALLOW_TEST_DATASETS=true')));
+
+  const allowed = validateDataset(dataset, { allowTestDatasets: true });
+  assert.deepEqual(allowed, { valid: true, errors: [] });
+
+  dataset.source.official = true;
+  const mislabelled = validateDataset(dataset, { allowTestDatasets: true });
+  assert.ok(mislabelled.errors.some((error) => error.includes('не может быть помечена как официальный')));
+});
