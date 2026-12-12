@@ -40,14 +40,25 @@ async function mapWithConcurrency(items, limit, mapper) {
   return output;
 }
 
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds)) return 'неизвестно';
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  if (minutes && remainingSeconds) return `${minutes} мин ${remainingSeconds} с`;
+  if (minutes) return `${minutes} мин`;
+  return `${remainingSeconds} с`;
+}
+
 function timingSummary(timing) {
   const first = timing.matches?.[0];
   const sample = first ? `${first.arrivalTime} → ${first.departureTime}` : '';
   const count = timing.matchCount ?? timing.matches?.length ?? 0;
   if (timing.status === 'incomplete') return 'Проверка расписания неполная: достигнут лимит результатов.';
   if (timing.status === 'estimated') return `Есть совпадения с приблизительным временем (${count}; ${sample}).`;
-  if (timing.status === 'verified') return `Расписание и минимальное время перехода согласуются (${count}; ${sample}).`;
-  return `Время физического перехода не подтверждено (${count}; ${sample}).`;
+  if (timing.status === 'verified') {
+    return `Минимум GTFS: ${formatDuration(first?.requiredTransferSeconds)}; запас по расписанию: ${formatDuration(first?.connectionSlackSeconds)} (${count} пар; ${sample}).`;
+  }
+  return `Рейсы совпадают по времени, но длительность перехода не подтверждена (${count}; ${sample}).`;
 }
 
 const INITIAL_SETTINGS = {
