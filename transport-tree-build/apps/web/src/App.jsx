@@ -556,9 +556,10 @@ export default function App() {
           <label className="service-date"><span>Дата поездки</span><input type="date" value={settings.serviceDate} onChange={(event) => {
             if (isValidServiceDate(event.target.value)) changeSettings({ serviceDate: event.target.value });
           }} /></label>
-          <div className="setting-value">Максимальная дистанция перехода <strong>{settings.maxWalk} м</strong></div>
+          <div className="setting-value">Максимальная дистанция пересадки <strong>{settings.maxWalk} м</strong></div>
           <input type="range" min="0" max="1000" step="10" value={settings.maxWalk} onChange={(event) => changeSettings({ maxWalk: Number(event.target.value) })} />
           <div className="range-labels"><span>0 м</span><span>1000 м</span></div>
+          <p className="hint">Дистанция используется для отбора кандидатов и не является длиной или временем пешеходного маршрута.</p>
           <div className="setting-value mt"><span>Прозрачность доступных маршрутов</span><strong>{settings.opacity}%</strong></div>
           <input type="range" min="10" max="80" step="5" value={settings.opacity} onChange={(event) => changeSettings({ opacity: Number(event.target.value) })} />
         </section>
