@@ -207,6 +207,10 @@ export async function validateGtfsDirectory(directory) {
     }
   }
   const calendarServiceIds = new Set(serviceIds);
+  const weeklyServiceIds = new Set((calendar ?? []).filter((service) =>
+    ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].some((day) => service[day] === "1")
+  ).map((service) => service.service_id));
+  const includedExceptionServiceIds = new Set();
 
   const exceptions = new Set();
   for (const [index, service] of (calendarDates ?? []).entries()) {
@@ -216,6 +220,7 @@ export async function validateGtfsDirectory(directory) {
     if (service.exception_type !== "1" && service.exception_type !== "2") {
       errors.push("calendar_dates.txt row " + (index + 2) + " has an invalid exception_type");
     }
+    if (service.exception_type === "1") includedExceptionServiceIds.add(service.service_id);
     const key = service.service_id + ":" + service.date;
     if (exceptions.has(key)) errors.push("calendar_dates.txt contains a duplicate service/date pair: " + key);
     exceptions.add(key);
@@ -224,7 +229,11 @@ export async function validateGtfsDirectory(directory) {
   const tripShapeIds = new Map();
   for (const [index, trip] of trips.entries()) {
     if (!routeIds.has(trip.route_id)) errors.push("trips.txt row " + (index + 2) + " references unknown route_id " + trip.route_id);
-    if (!serviceIds.has(trip.service_id)) errors.push("trips.txt row " + (index + 2) + " references unknown service_id " + trip.service_id);
+    if (!serviceIds.has(trip.service_id)) {
+      errors.push("trips.txt row " + (index + 2) + " references unknown service_id " + trip.service_id);
+    } else if (!weeklyServiceIds.has(trip.service_id) && !includedExceptionServiceIds.has(trip.service_id)) {
+      errors.push("trips.txt row " + (index + 2) + " references service_id " + trip.service_id + " with no active service dates");
+    }
     tripShapeIds.set(trip.trip_id, trip.shape_id || "");
   }
 

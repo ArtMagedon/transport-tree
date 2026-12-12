@@ -163,3 +163,70 @@ test("invalid non-empty time values are rejected independently", async (t) => {
   assert.ok(report.errors.some((message) => message.includes("invalid arrival_time")));
   assert.ok(report.errors.some((message) => message.includes("invalid departure_time")));
 });
+
+
+test("allows coordinate-free generic nodes and boarding areas when they are not served stop_times", async (t) => {
+  const directory = await makeFeed(t, {
+    "stops.txt": [
+      "stop_id,stop_name,stop_lat,stop_lon,location_type",
+      "S1,Platform One,55.7500,37.6100,0",
+      "S2,Platform Two,55.7600,37.6200,0",
+      "N1,Generic node,,,3",
+      "B1,Boarding area,,,4"
+    ].join("\n") + "\n"
+  });
+  const report = await validateGtfsDirectory(directory);
+  assert.equal(report.ok, true, report.errors.join("\n"));
+  assert.equal(report.readyForTransportTreeMap, true, report.warnings.join("\n"));
+});
+
+test("requires coordinates for stops used by stop_times and permits missing intermediate times", async (t) => {
+  const directory = await makeFeed(t, {
+    "stops.txt": [
+      "stop_id,stop_name,stop_lat,stop_lon,location_type",
+      "S1,Stop One,55.7500,37.6100,0",
+      "S2,Stop Two,55.7550,37.6150,0",
+      "S3,Stop Three,55.7600,37.6200,0"
+    ].join("\n") + "\n",
+    "stop_times.txt": [
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
+      "T1,08:00:00,08:00:00,S1,1",
+      "T1,,,S2,2",
+      "T1,08:20:00,08:20:00,S3,3"
+    ].join("\n") + "\n",
+    "shapes.txt": [
+      "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence",
+      "SH1,55.7500,37.6100,1",
+      "SH1,55.7550,37.6150,2",
+      "SH1,55.7600,37.6200,3"
+    ].join("\n") + "\n"
+  });
+  const report = await validateGtfsDirectory(directory);
+  assert.equal(report.ok, true, report.errors.join("\n"));
+  assert.equal(report.readyForTransportTreeMap, true, report.warnings.join("\n"));
+});
+
+test("date-only service with removal exceptions but no included dates is rejected", async (t) => {
+  const directory = await makeFeed(t, {
+    "calendar.txt": null,
+    "calendar_dates.txt": [
+      "service_id,date,exception_type",
+      "WEEKDAY,20261205,2"
+    ].join("\n") + "\n"
+  });
+  const report = await validateGtfsDirectory(directory);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some((message) => message.includes("no active service dates")));
+});
+
+test("GTFS times may use a one-digit or extended hour field", async (t) => {
+  const directory = await makeFeed(t, {
+    "stop_times.txt": [
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
+      "T1,8:00:00,8:00:00,S1,1",
+      "T1,100:10:00,100:10:00,S2,2"
+    ].join("\n") + "\n"
+  });
+  const report = await validateGtfsDirectory(directory);
+  assert.equal(report.ok, true, report.errors.join("\n"));
+});
