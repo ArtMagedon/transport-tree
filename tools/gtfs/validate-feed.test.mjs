@@ -189,10 +189,10 @@ test("requires coordinates for stops used by stop_times and permits missing inte
       "S3,Stop Three,55.7600,37.6200,0"
     ].join("\n") + "\n",
     "stop_times.txt": [
-      "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
-      "T1,08:00:00,08:00:00,S1,1",
-      "T1,,,S2,2",
-      "T1,08:20:00,08:20:00,S3,3"
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,timepoint",
+      "T1,08:00:00,08:00:00,S1,1,1",
+      "T1,,,S2,2,0",
+      "T1,08:20:00,08:20:00,S3,3,1"
     ].join("\n") + "\n",
     "shapes.txt": [
       "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence",
