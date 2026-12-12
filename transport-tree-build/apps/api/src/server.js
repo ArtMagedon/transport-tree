@@ -27,13 +27,13 @@ function parseCoordinate(value, min, max) {
 }
 
 function parseGtfsClock(value) {
-  const match = /^(\\d{1,}):([0-5]\\d):([0-5]\\d)$/.exec(value ?? '');
+  const match = /^(\d{1,}):([0-5]\d):([0-5]\d)$/.exec(value ?? '');
   if (!match) return null;
   return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
 }
 
 function isIsoDate(value) {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value ?? '')) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? '')) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
@@ -196,7 +196,7 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
             distanceM: Number(row.distanceM), transferType: row.transferType } }));
         return send(response, 200, { routeId, connections });
       }
-      const timetableMatch = url.pathname.match(/^\\/api\\/routes\\/([^/]+)\\/timetable$/);
+      const timetableMatch = url.pathname.match(/^\/api\/routes\/([^/]+)\/timetable$/);
       if (request.method === 'GET' && timetableMatch) {
         if (!database) return send(response, 503, { error: 'База транспортных данных не подключена.' });
         let routeId;
