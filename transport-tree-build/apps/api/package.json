@@ -9,5 +9,8 @@
     "test": "node --test test/*.test.js",
     "check": "node --check src/server.js && node --check src/database.js && node --check src/importer.js"
   },
-  "dependencies": { "pg": "^8.13.1" }
+  "dependencies": {
+    "pg": "^8.13.1",
+    "@transport-tree/graph-engine": "0.1.0"
+  }
 }
