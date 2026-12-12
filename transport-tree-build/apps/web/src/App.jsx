@@ -287,6 +287,10 @@ export default function App() {
     for (const routeId of Object.keys(result)) if (selected.has(routeId)) result[routeId].selected = true;
     candidateEdgesRef.current = result;
     setCandidateEdges(result);
+    const map = mapRef.current;
+    if (map) {
+      map.getSource('routes')?.setData(buildRouteData(routeDataRef.current, graphRef.current, result, settingsRef.current));
+    }
   }, []);
 
   const setNewOrigin = useCallback((point, label = 'Точка на карте') => {
