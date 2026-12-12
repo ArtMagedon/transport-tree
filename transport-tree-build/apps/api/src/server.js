@@ -318,6 +318,7 @@ export function createHandler({ database = null, adminToken = '', webOrigin = '*
         }).map((row) => ({ route: { routeId: row.routeId, shortName: row.shortName, longName: row.longName, modeId: row.modeId, color: row.color },
           edge: { sourceRouteId: routeId, targetRouteId: row.routeId,
             transferId: `${row.fromStopId}:${row.toStopId}:${row.transferType}`, fromStopId: row.fromStopId, toStopId: row.toStopId,
+            sourcePatternId: row.sourcePatternId, targetPatternId: row.targetPatternId,
             distanceM: Number(row.distanceM), transferType: row.transferType } }));
         return send(response, 200, { routeId, connections });
       }
